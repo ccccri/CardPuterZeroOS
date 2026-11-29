@@ -1,16 +1,15 @@
 // [fork begin] New file. Panel-size pictures of the new battery and Wi-Fi
 // icons in each case, to judge them full screen on the device.
-//! The top bar in each battery and Wi-Fi case, both fans, into
+//! The top bar in each battery and Wi-Fi case, into
 //! mockups/statusbar at 320x170 and 3x. Run from the workspace root:
 //!
 //!     cargo run -p gh0st-ui --example mockups
 
 use gh0st_ui::snapshot::write_png;
 use gh0st_ui::theme::{PALETTES, Theme};
-use gh0st_ui::widgets::{self, Battery, Net, Status, WIFI_USE_WEDGE, text_in};
+use gh0st_ui::widgets::{self, Battery, Net, Status, text_in};
 use gh0st_ui::{Canvas, Rect};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 
 /// File name, palette, percent, charging, Wi-Fi level, two lines of text.
 type Case = (&'static str, &'static str, u8, bool, u8, &'static str);
@@ -30,41 +29,37 @@ const CASES: &[Case] = &[
 fn main() -> std::io::Result<()> {
     let out = PathBuf::from("mockups/statusbar");
     std::fs::create_dir_all(&out)?;
-    for (wedge, fan) in [(false, "A-arcs"), (true, "B-wedge")] {
-        WIFI_USE_WEDGE.store(wedge, Ordering::Relaxed);
-        for &(name, palette, percent, charging, level, what) in CASES {
-            let Some(p) = PALETTES.iter().find(|p| p.name == palette) else {
-                return Err(std::io::Error::other(format!("no palette {palette}")));
-            };
-            let t = Theme::new(*p);
-            let mut c = Canvas::new(t.m.width, t.m.height);
-            c.clear(Rect::new(0, 0, t.m.width, t.m.height), t.c.bg);
-            widgets::status_bar(
-                &mut c,
-                &t,
-                &Status {
-                    dock: &[],
-                    front: None,
-                    icon: "shopping-bag",
-                    title: "Store",
-                    context: "",
-                    tabs: &[],
-                    front_tab: 0,
-                    item: None,
-                    clock: "14:32",
-                    battery: Some(Battery { percent, charging }),
-                    net: Net::Wifi(level),
-                    bluetooth: true,
-                    notices: 0,
-                },
-            );
-            let line = |y| Rect::new(t.m.pad, y, t.m.width - 2 * t.m.pad, 20);
-            text_in(&mut c, t.f.body_bold, line(60), fan, t.c.fg);
-            text_in(&mut c, t.f.small, line(86), what, t.c.muted);
-            let stem = format!("{fan}-{name}");
-            write_png(&c, &out.join(format!("{stem}.png")), 1)?;
-            write_png(&c, &out.join(format!("{stem}@3x.png")), 3)?;
-        }
+    for &(name, palette, percent, charging, level, what) in CASES {
+        let Some(p) = PALETTES.iter().find(|p| p.name == palette) else {
+            return Err(std::io::Error::other(format!("no palette {palette}")));
+        };
+        let t = Theme::new(*p);
+        let mut c = Canvas::new(t.m.width, t.m.height);
+        c.clear(Rect::new(0, 0, t.m.width, t.m.height), t.c.bg);
+        widgets::status_bar(
+            &mut c,
+            &t,
+            &Status {
+                dock: &[],
+                front: None,
+                icon: "shopping-bag",
+                title: "Store",
+                context: "",
+                tabs: &[],
+                front_tab: 0,
+                item: None,
+                clock: "14:32",
+                battery: Some(Battery { percent, charging }),
+                net: Net::Wifi(level),
+                bluetooth: true,
+                notices: 0,
+            },
+        );
+        let line = |y| Rect::new(t.m.pad, y, t.m.width - 2 * t.m.pad, 20);
+        text_in(&mut c, t.f.body_bold, line(60), "Top bar", t.c.fg);
+        text_in(&mut c, t.f.small, line(86), what, t.c.muted);
+        write_png(&c, &out.join(format!("{name}.png")), 1)?;
+        write_png(&c, &out.join(format!("{name}@3x.png")), 3)?;
     }
     Ok(())
 }

@@ -28,42 +28,33 @@ pub struct Battery {
 }
 
 // [fork begin] A filled pill with the percent inside, so the number takes
-// no room of its own. 23x12 holds "100" in the digits below.
-const BATTERY_W: i32 = 23;
-const BATTERY_H: i32 = 12;
-/// Rows of the pill cut from each end, top rows first: its rounded corners.
+// no room of its own. 25x13 holds "100" in the bold digits below.
+const BATTERY_W: i32 = 25;
+const BATTERY_H: i32 = 13;
+/// Pixels cut from each end of a row, outermost rows first: round corners.
 const BATTERY_ROUND: [i32; 3] = [2, 1, 0];
-/// 4x7 digits: Terminus is too wide to fit three of them in the pill.
-const DIGIT_W: i32 = 4;
-const DIGIT_H: i32 = 7;
-const DIGITS: [&[u8; 28]; 10] = [
-    b".##.#..##..##..##..##..#.##.",
-    b"..#..##...#...#...#...#..###",
-    b".##.#..#...#..#..#..#...####",
-    b"###....#...#.##....#...####.",
-    b"..#..##.#.#.#.#.####..#...#.",
-    b"#####...###....#...##..#.##.",
-    b".##.#...#...###.#..##..#.##.",
-    b"####...#..#...#..#...#...#..",
-    b".##.#..##..#.##.#..##..#.##.",
-    b".##.#..##..#.###...#...#.##.",
+/// 5x9 digits with two pixel stems. One pixel strokes were faint on the
+/// panel, most where the fill's edge cuts through a digit.
+const DIGIT_W: i32 = 5;
+const DIGIT_H: i32 = 9;
+const DIGITS: [&[u8; 45]; 10] = [
+    b".###.#######.####.####.####.####.#######.###.",
+    b"..##..###.####...##...##...##...##.##########",
+    b".###.#######.##...##..##..##..##...##########",
+    b"####.#####...##...##.###....##...###########.",
+    b"...##..###.######.####.############...##...##",
+    b"############...####.#####...##...###########.",
+    b".###.####.##...####.#######.####.#######.###.",
+    b"##########...##...##..##...##..##...##...##..",
+    b".###.#######.####.##.###.##.####.#######.###.",
+    b".###.#######.####.#######.####...##.####.###.",
 ];
 
 /// The Wi-Fi fan, 13x9. A digit is the signal level that lights the pixel:
-/// level n lights the digits under n.
+/// level n lights the digits under n. A filled fan: thin arcs were hard to
+/// see on the panel.
 const WIFI_W: i32 = 13;
-const WIFI_ARCS: [&[u8; 13]; 9] = [
-    b"...3333333...",
-    b".33.......33.",
-    b"3...22222...3",
-    b"..22.....22..",
-    b".2...111...2.",
-    b"....1...1....",
-    b".............",
-    b".....000.....",
-    b"......0......",
-];
-const WIFI_WEDGE: [&[u8; 13]; 9] = [
+const WIFI_FAN: [&[u8; 13]; 9] = [
     b"....33333....",
     b"..333333333..",
     b".33333333333.",
@@ -75,15 +66,8 @@ const WIFI_WEDGE: [&[u8; 13]; 9] = [
     b"......0......",
 ];
 
-/// Preview only, while the two fans are compared on the panel. The one not
-/// chosen goes, and this with it.
-pub static WIFI_USE_WEDGE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 fn wifi_fan(c: &mut Canvas, x: i32, y: i32, level: u8, on: Color, off: Color) {
-    let wedge = WIFI_USE_WEDGE.load(std::sync::atomic::Ordering::Relaxed);
-    let art = if wedge { &WIFI_WEDGE } else { &WIFI_ARCS };
-    for (j, row) in art.iter().enumerate() {
+    for (j, row) in WIFI_FAN.iter().enumerate() {
         for (i, &p) in row.iter().enumerate() {
             if p.is_ascii_digit() {
                 let col = if p - b'0' < level { on } else { off };
@@ -253,9 +237,12 @@ fn draw_status(c: &mut Canvas, t: &Theme, s: &Status, bluetooth: bool) -> bool {
     }
     match s.net {
         Net::Wifi(level) => {
-            // [fork] A Wi-Fi fan: the four bars read as mobile signal.
+            // [fork] A Wi-Fi fan: the four bars read as mobile signal. The
+            // unlit part takes the empty battery's colour, which shows
+            // better than the border's.
             x -= WIFI_W;
-            wifi_fan(c, x, inner.y + 4, level, t.c.fg, t.c.border);
+            let off = mix(t.c.bg, t.c.muted, 110);
+            wifi_fan(c, x, inner.y + 4, level, t.c.fg, off);
             x -= 8;
         }
         Net::Ethernet => {
@@ -2188,27 +2175,31 @@ mod tests {
         c
     }
 
+    // [fork begin] Replaces the test of the bolt inside the old outline.
     #[test]
-    fn charging_draws_a_bolt_inside_the_battery_and_moves_nothing() {
-        let bolt = BOLT.iter().filter(|&&a| a != 0).count();
+    fn charging_adds_a_bolt_and_leaves_the_clock_alone() {
         for p in PALETTES {
             let t = Theme::new(*p);
-            // At 5% and under the percent turns critical, which this does
-            // not count.
-            for percent in [15, 50, 100] {
+            let clock_x = t.m.width - t.m.pad - t.f.small_bold.measure("12:00");
+            for percent in [4, 15, 56, 100] {
                 let (on, off) = (bar(&t, percent, true), bar(&t, percent, false));
-                let ink = |c: &Canvas| c.pixels().iter().filter(|&&px| px == t.c.fg).count();
-                // Above 20% the fill itself is fg until charging turns it accent.
-                if percent <= 20 {
-                    assert_eq!(ink(&on), ink(&off) + bolt, "{} {percent}%", p.name);
-                }
-                let changed: Vec<i32> = (0..on.pixels().len())
+                let right = (0..on.pixels().len())
                     .filter(|&i| on.pixels()[i] != off.pixels()[i])
                     .map(|i| i as i32 % t.m.width)
-                    .collect();
-                let span = changed.iter().max().unwrap() - changed.iter().min().unwrap();
-                assert!(span < BATTERY_W, "{} {percent}%: {span}", p.name);
+                    .max();
+                assert!(
+                    right.is_some_and(|x| x < clock_x),
+                    "{} {percent}%: {right:?}",
+                    p.name
+                );
             }
         }
     }
+
+    #[test]
+    fn a_full_charge_fits_inside_the_pill() {
+        assert!(3 * DIGIT_W + 2 <= BATTERY_W - 4);
+        assert!(DIGIT_H <= BATTERY_H - 4);
+    }
+    // [fork end]
 }
