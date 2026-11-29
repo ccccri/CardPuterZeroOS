@@ -2203,10 +2203,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_full_charge_fits_inside_the_pill() {
-        assert!(3 * DIGIT_W + 2 <= BATTERY_W - 4);
-        assert!(DIGIT_H <= BATTERY_H - 4);
-    }
+    // "100" and its two gaps fit inside the pill, checked as it compiles.
+    const _: () = assert!(3 * DIGIT_W + 2 <= BATTERY_W - 4 && DIGIT_H <= BATTERY_H - 4);
     // [fork end]
 }
