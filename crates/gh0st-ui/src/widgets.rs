@@ -456,7 +456,14 @@ fn battery(c: &mut Canvas, t: &Theme, right: i32, r: Rect, b: Battery) -> i32 {
         }
     }
     if b.charging {
-        c.mask8(bx + w + 3, by + (h - BOLT_H) / 2, BOLT_W, BOLT_H, &BOLT, t.c.accent);
+        c.mask8(
+            bx + w + 3,
+            by + (h - BOLT_H) / 2,
+            BOLT_W,
+            BOLT_H,
+            &BOLT,
+            t.c.accent,
+        );
     }
     bx
 }
