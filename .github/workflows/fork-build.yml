@@ -1,0 +1,74 @@
+# Only in this fork, not in upstream. Started by hand. Builds any branch,
+# tag or commit: the static device binaries and the simulator screenshots,
+# both as downloads. Publishes nothing and needs no secrets. The C++ camera
+# and media helpers are not built here: os.yml builds them with the image.
+name: fork-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        default: dev
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: fork-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: fork-${{ runner.os }}-
+      - name: Device build
+        run: cargo build --release --target aarch64-unknown-linux-musl
+      # A tar keeps the executable bit, which an artifact upload drops.
+      - name: Pack binaries
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          mkdir -p out/bin
+          find target/aarch64-unknown-linux-musl/release -maxdepth 1 -type f -executable -name 'gh0st*' \
+            -exec cp {} out/bin/ \;
+          [ -n "$(ls out/bin)" ] || { echo "no binaries found"; exit 1; }
+          { echo "ref: $REF"; echo "commit: $(git rev-parse HEAD)"; } > out/bin/BUILD.txt
+          (cd out/bin && sha256sum gh0st* > SHA256SUMS)
+          tar -C out/bin -czf out/gh0st-device-binaries.tar.gz .
+          ls -l out/bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-binaries
+          path: out/gh0st-device-binaries.tar.gz
+          retention-days: 14
+      # Every app with a mockups example. One failure doesn't hide the rest:
+      # the run still fails, after all have had their turn.
+      - name: Screenshots
+        run: |
+          failed=""
+          for f in crates/*/examples/mockups.rs; do
+            crate=$(basename "$(dirname "$(dirname "$f")")")
+            echo "::group::$crate"
+            cargo run -q -p "$crate" --example mockups || failed="$failed $crate"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "screenshots failed:$failed"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: mockups/
+          retention-days: 14
+          if-no-files-found: warn
