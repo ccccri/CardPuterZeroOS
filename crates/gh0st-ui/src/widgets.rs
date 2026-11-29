@@ -27,14 +27,77 @@ pub struct Battery {
     pub charging: bool,
 }
 
-/// Ten rows tall, so the bolt fits inside without cutting the outline.
-const BATTERY_W: i32 = 17;
-const BATTERY_H: i32 = 10;
+// [fork begin] A filled pill with the percent inside, so the number takes
+// no room of its own. 23x12 holds "100" in the digits below.
+const BATTERY_W: i32 = 23;
+const BATTERY_H: i32 = 12;
+/// Rows of the pill cut from each end, top rows first: its rounded corners.
+const BATTERY_ROUND: [i32; 3] = [2, 1, 0];
+/// 4x7 digits: Terminus is too wide to fit three of them in the pill.
+const DIGIT_W: i32 = 4;
+const DIGIT_H: i32 = 7;
+const DIGITS: [&[u8; 28]; 10] = [
+    b".##.#..##..##..##..##..#.##.",
+    b"..#..##...#...#...#...#..###",
+    b".##.#..#...#..#..#..#...####",
+    b"###....#...#.##....#...####.",
+    b"..#..##.#.#.#.#.####..#...#.",
+    b"#####...###....#...##..#.##.",
+    b".##.#...#...###.#..##..#.##.",
+    b"####...#..#...#..#...#...#..",
+    b".##.#..##..#.##.#..##..#.##.",
+    b".##.#..##..#.###...#...#.##.",
+];
+
+/// The Wi-Fi fan, 13x9. A digit is the signal level that lights the pixel:
+/// level n lights the digits under n.
+const WIFI_W: i32 = 13;
+const WIFI_ARCS: [&[u8; 13]; 9] = [
+    b"...3333333...",
+    b".33.......33.",
+    b"3...22222...3",
+    b"..22.....22..",
+    b".2...111...2.",
+    b"....1...1....",
+    b".............",
+    b".....000.....",
+    b"......0......",
+];
+const WIFI_WEDGE: [&[u8; 13]; 9] = [
+    b"....33333....",
+    b"..333333333..",
+    b".33333333333.",
+    b".33222222233.",
+    b"..222222222..",
+    b"...2111112...",
+    b"....11111....",
+    b".....000.....",
+    b"......0......",
+];
+
+/// Preview only, while the two fans are compared on the panel. The one not
+/// chosen goes, and this with it.
+pub static WIFI_USE_WEDGE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn wifi_fan(c: &mut Canvas, x: i32, y: i32, level: u8, on: Color, off: Color) {
+    let wedge = WIFI_USE_WEDGE.load(std::sync::atomic::Ordering::Relaxed);
+    let art = if wedge { &WIFI_WEDGE } else { &WIFI_ARCS };
+    for (j, row) in art.iter().enumerate() {
+        for (i, &p) in row.iter().enumerate() {
+            if p.is_ascii_digit() {
+                let col = if p - b'0' < level { on } else { off };
+                c.fill(Rect::new(x + i as i32, y + j as i32, 1, 1), col);
+            }
+        }
+    }
+}
+// [fork end]
 
 /// The charging bolt, as tall as the room inside the outline. Drawn by
 /// hand: the smallest baked icon is 12 px.
 const BOLT_W: i32 = 5;
-const BOLT_H: i32 = BATTERY_H - 2;
+const BOLT_H: i32 = 8; // [fork] Its own height: the pill is taller now.
 const BOLT: [u8; (BOLT_W * BOLT_H) as usize] = pixel_mask(
     b"\
 ..###\
@@ -190,8 +253,9 @@ fn draw_status(c: &mut Canvas, t: &Theme, s: &Status, bluetooth: bool) -> bool {
     }
     match s.net {
         Net::Wifi(level) => {
-            x -= 11;
-            signal_bars(c, x, inner.y + 3, 9, level, t.c.fg, t.c.border);
+            // [fork] A Wi-Fi fan: the four bars read as mobile signal.
+            x -= WIFI_W;
+            wifi_fan(c, x, inner.y + 4, level, t.c.fg, t.c.border);
             x -= 8;
         }
         Net::Ethernet => {
@@ -349,43 +413,67 @@ fn slot_visual(c: &mut Canvas, t: &Theme, r: Rect, v: &Visual) {
     }
 }
 
-/// Battery outline with fill and percentage, right-aligned to `right`.
-/// Returns its left edge.
+// [fork begin] The battery as a pill with the percent inside.
+/// Filled up to the percent, right-aligned to `right`. Digits are cut out
+/// of the filled part and drawn in ink on the empty part. Returns its left
+/// edge.
 fn battery(c: &mut Canvas, t: &Theme, right: i32, r: Rect, b: Battery) -> i32 {
-    let label = Percent::new(b.percent);
-    let low = !b.charging && b.percent <= 5;
-    let ink = if low { t.c.critical } else { t.c.fg };
-    let x = text_right(c, t.f.small, right, r, label.as_str(), ink) - 4;
+    let percent = b.percent.min(100);
     let (w, h) = (BATTERY_W, BATTERY_H);
-    let bx = x - w - 2;
+    // The bolt sits after the nub: inside, it would cover the number.
+    let tail = if b.charging { 3 + BOLT_W } else { 2 };
+    let bx = right - w - tail;
     let by = r.y + (r.h - h) / 2;
     let fill = if b.charging {
         t.c.accent
-    } else if b.percent <= 5 {
+    } else if percent <= 5 {
         t.c.critical
-    } else if b.percent <= 20 {
+    } else if percent <= 20 {
         t.c.warning
     } else {
         t.c.fg
     };
-    c.stroke_round_rect(Rect::new(bx, by, w, h), 1, t.c.muted);
-    c.fill(Rect::new(bx + w, by + (h - 4) / 2, 2, 4), t.c.muted);
-    let inner = w - 4;
-    let level = ((inner * b.percent.min(100) as i32) + 50) / 100;
-    c.fill(Rect::new(bx + 2, by + 2, level.max(1), h - 4), fill);
-    if b.charging {
-        let (ox, oy) = (bx + (w - BOLT_W) / 2, by + 1);
-        // A background ring parts the bolt from the fill. It stays inside
-        // the outline.
-        let room = Rect::new(bx + 1, by + 1, w - 2, h - 2);
-        for (i, _) in BOLT.iter().enumerate().filter(|(_, a)| **a != 0) {
-            let (x, y) = (ox + i as i32 % BOLT_W, oy + i as i32 / BOLT_W);
-            c.fill(Rect::new(x - 1, y - 1, 3, 3).intersect(&room), t.c.bg);
+    let empty = mix(t.c.bg, t.c.muted, 110);
+    let level = ((w * percent as i32) + 50) / 100;
+    let edge = bx + level.max(2);
+    for row in 0..h {
+        let from_end = row.min(h - 1 - row) as usize;
+        let cut = BATTERY_ROUND.get(from_end).copied().unwrap_or(0);
+        let (x0, x1) = (bx + cut, bx + w - cut);
+        c.fill(Rect::new(x0, by + row, x1 - x0, 1), empty);
+        if edge > x0 {
+            c.fill(Rect::new(x0, by + row, edge.min(x1) - x0, 1), fill);
         }
-        c.mask8(ox, oy, BOLT_W, BOLT_H, &BOLT, t.c.fg);
+    }
+    let nub = if percent == 100 { fill } else { empty };
+    c.fill(Rect::new(bx + w, by + (h - 4) / 2, 2, 4), nub);
+
+    let all = [percent / 100, percent / 10 % 10, percent % 10];
+    let skip = match percent {
+        100 => 0,
+        10..=99 => 1,
+        _ => 2,
+    };
+    let n = 3 - skip;
+    let text_w = n as i32 * (DIGIT_W + 1) - 1;
+    let tx = bx + (w - text_w + 1) / 2;
+    let ty = by + (h - DIGIT_H + 1) / 2;
+    for (k, &d) in all[skip..].iter().enumerate() {
+        for (i, &p) in DIGITS[d as usize].iter().enumerate() {
+            if p == b'#' {
+                let x = tx + k as i32 * (DIGIT_W + 1) + i as i32 % DIGIT_W;
+                let y = ty + i as i32 / DIGIT_W;
+                let ink = if x < edge { t.c.bg } else { t.c.fg };
+                c.fill(Rect::new(x, y, 1, 1), ink);
+            }
+        }
+    }
+    if b.charging {
+        c.mask8(bx + w + 3, by + (h - BOLT_H) / 2, BOLT_W, BOLT_H, &BOLT, t.c.accent);
     }
     bx
 }
+// [fork end]
 
 /// "87%" without allocating: the bar redraws every minute.
 struct Percent {
