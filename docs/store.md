@@ -345,8 +345,9 @@ one Removed.
 
 - **Hide** writes home's own key for the app (`app_desktop_<name>_<hash>`),
   as Settings > Apps does, so the two agree. It loses nothing, so its chip is
-  yellow (`Chip::caution`). It is held like Delete, so a stray press doesn't
-  take an app off home. A hidden app still opens from here.
+  yellow (`Chip::caution`), and so is the Hidden pill it leaves. The chip
+  then says Show, in the palette's green (`Chip::restore`). Both are held
+  like Delete, so a stray press doesn't move an app. A hidden app still opens from here.
 - **What may be removed** is `store::SYSTEM_PACKAGES` in `gh0st-core`:
   `gh0st-camera`, `gh0st-media`, `m5cardputerzero-recorder`. It is fixed in
   the code. No catalog, app or argument adds to it. The helper parses its

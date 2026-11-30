@@ -1717,13 +1717,16 @@ impl Runtime {
                         Some(h) if h.what == Held::Chip(n) && c.look == Look::Caution => {
                             Look::CautionHold(h.pc)
                         }
+                        Some(h) if h.what == Held::Chip(n) && c.look == Look::Restore => {
+                            Look::RestoreHold(h.pc)
+                        }
                         Some(h) if h.what == Held::Chip(n) => Look::Hold(h.pc),
                         // A red chip stays red while its key is down.
                         // [fork] A yellow chip stays yellow while its key is down.
                         _ if self.pressed.is_some_and(|p| p.1 == n)
                             && !matches!(
                                 c.look,
-                                Look::Danger | Look::DangerMain | Look::Caution
+                                Look::Danger | Look::DangerMain | Look::Caution | Look::Restore
                             ) =>
                         {
                             if matches!(c.look, Look::Main | Look::On) {

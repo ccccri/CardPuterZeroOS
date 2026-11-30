@@ -426,6 +426,13 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             progress: None,
             keys: "c\nc\nenter\nwait\nx\nwait\nenter",
         },
+        // Hide held to the end: Show in green, Hidden in yellow.
+        Scene {
+            name: "24-system-hidden",
+            fixture: c,
+            progress: None,
+            keys: "c\nc\nenter\nwait\nx\nwait\nenter\nwait\ndown 4\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nup 4\nwait",
+        },
         Scene {
             name: "23-system-terminal",
             fixture: c,
