@@ -137,7 +137,15 @@ fn mark(c: &mut Canvas, at: (f32, f32), size: f32, color: Color, fill: f32, open
     for (dx, dy) in PLACES {
         let centre = (at.0 + dx * k * spread, at.1 + dy * k * spread);
         let r = HALF * k * (1.0 + open);
-        diamond(c, centre, r, HALF_LINE * k * (1.0 - fill), fill, color, alpha);
+        diamond(
+            c,
+            centre,
+            r,
+            HALF_LINE * k * (1.0 - fill),
+            fill,
+            color,
+            alpha,
+        );
     }
 }
 

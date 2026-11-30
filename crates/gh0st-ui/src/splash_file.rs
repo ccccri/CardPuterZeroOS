@@ -144,7 +144,7 @@ pub fn source(ops: &[Op]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::splash::{still, Art};
+    use crate::splash::{Art, still};
 
     /// Reads a file back as a panel would: the picture its memory write
     /// leaves, the commands in order, and the waits between sleep out and

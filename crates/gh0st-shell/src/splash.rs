@@ -460,7 +460,11 @@ mod tests {
         let bytes = std::fs::read(&file).unwrap();
         assert!(bytes.starts_with(b"SPLASH ASM"));
         // The picture, two bytes a pixel, and the commands around it.
-        assert!(bytes.len() > 108_800 && bytes.len() < 111_000, "{}", bytes.len());
+        assert!(
+            bytes.len() > 108_800 && bytes.len() < 111_000,
+            "{}",
+            bytes.len()
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 
