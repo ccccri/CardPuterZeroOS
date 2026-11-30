@@ -50,6 +50,9 @@ for the format's own assembler, which must give the same bytes.
   sleep out be 90 ms of waiting and the picture's 35 ms on the wire.
 - The format is written as **version 1**, its first, so a firmware older than
   the newer versions reads it.
+- **It ends with MADCTL 0x90**, the setting gh0st's driver writes with
+  (`madctl_native`). The picture itself goes in 0xA0, M5's landscape. The
+  change moves nothing on the glass. See below for why it matters.
 - About 110 KB on the boot partition. What it adds to the boot is not
   measured.
 - The picture is white only: the user's palette can't be read that early.
@@ -75,16 +78,23 @@ and the glass went dark when Linux first set the panel up. The shell ran
 behind it. The driver's `te_stats` read `period_ns 0` with 90 sends gone out
 blind: the panel never pulsed. Its `reset` file brought it back.
 
-**The cause is not known.** On the same boot, once mended, three resets and
-three disable and enable cycles of the lit panel all left it pulsing. So it
-is not just any set up of a panel that is already on.
+**A likely cause, found in a video.** For a tenth of a second at the
+handover the picture showed turned a quarter, over the firmware's own. In a
+mode set the pipe's update runs before its enable, so the driver's first send
+reaches a panel it has not set up. It sends along the scan lines, for MADCTL
+0x90, and the firmware's file had left 0xA0. There that send asks for 320
+rows of a memory that has 240 that way round. A panel that Linux finds in
+sleep, or in 0x90, never sees this: on the same boot, once mended, three
+resets and three disable and enable cycles all left it pulsing. The file now
+leaves 0x90. **That this also ends the dark panel is not yet confirmed by a
+boot.**
 
 So the program looks, 0.5, 1.3 and 2.6 s after its first frame and once more
 as it hands over: if the driver has sent frames and never timed a pulse, it
 writes `reset` and draws the whole frame again. A healthy panel pulses every
 20 ms and is left alone. What happened is in `/run/gh0st-splash/report`, which
-any user can read. **Not yet seen to mend at boot:** the reset that worked was
-sent a minute and a half later.
+any user can read. Seen to work at boot: one reset, 0.3 s after the first
+frame, and the boot screen went on. It stays as a net.
 
 ## The handover to the shell
 

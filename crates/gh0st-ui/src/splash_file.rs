@@ -26,6 +26,9 @@ const DC: u8 = 25;
 const HZ: u32 = 25_000_000;
 /// The longest command: the format's own parser reads no more.
 const CHUNK: usize = 1024;
+/// How gh0st's driver has the panel take pixels: along its scan lines, its
+/// `madctl_native` (docs/panel-driver.md). The file leaves the panel so.
+const NATIVE: u8 = 0x90;
 /// The visible 170 of the controller's 240 lines start here (M5's overlay).
 const TOP: u16 = 35;
 
@@ -57,7 +60,15 @@ fn window(command: u8, from: u16, to: u16) -> Op {
     Op::Command(vec![command, a[0], a[1], b[0], b[1]])
 }
 
-/// Everything the firmware does to show `picture`. The glass is turned on
+/// Everything the firmware does to show `picture`.
+///
+/// It ends by turning the panel's memory the way Linux's driver writes it.
+/// The picture does not move: that setting only says where writes land. The
+/// driver's first send comes before it sets the panel up again, so it must
+/// find its own setting. Left in the picture's, that send drew the screen
+/// turned a quarter, and the panel then stayed dark.
+///
+/// The glass is turned on
 /// last, so what the panel's memory held at power on is never seen. M5's
 /// file waits 120 ms after sleep out: the controller needs 5 before the next
 /// command, and the rest has mostly passed once the picture is sent.
@@ -80,6 +91,7 @@ pub fn steps(picture: &Canvas) -> Vec<Op> {
     ops.extend(pixels[first..].chunks(CHUNK).map(|c| Op::Data(c.to_vec())));
     ops.push(Op::Wait(85));
     ops.push(Op::Command(vec![0x29]));
+    ops.push(Op::Command(vec![0x36, NATIVE]));
     ops
 }
 
@@ -195,7 +207,9 @@ mod tests {
         let (shown, commands, waited) = read(&binary(&steps(&picture)));
         assert!(shown.pixels() == picture.pixels());
         assert_eq!(commands.first(), Some(&0x11), "sleep out first");
-        assert_eq!(commands.last(), Some(&0x29), "the glass on last");
+        // The glass on, then only the way the driver writes.
+        assert_eq!(&commands[commands.len() - 2..], &[0x29, 0x36]);
+        assert!(binary(&steps(&picture)).ends_with(&[0x10, 0, 0, 2, 0, 0x36, 0x90]));
         // With the picture's 35 ms on the wire, past the panel's 120 ms.
         assert_eq!(waited, 90);
     }
