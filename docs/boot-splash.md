@@ -68,6 +68,24 @@ frame into the framebuffer **before** it sets the mode (`Framebuffer::
 activate`): setting the mode sends what the framebuffer holds. With no fbcon
 (`fbcon=map:off`), nothing else sets the mode once `fb_load` stands aside.
 
+## A panel that stays dark
+
+**Seen on the first boot with the firmware's picture:** the picture showed,
+and the glass went dark when Linux first set the panel up. The shell ran
+behind it. The driver's `te_stats` read `period_ns 0` with 90 sends gone out
+blind: the panel never pulsed. Its `reset` file brought it back.
+
+**The cause is not known.** On the same boot, once mended, three resets and
+three disable and enable cycles of the lit panel all left it pulsing. So it
+is not just any set up of a panel that is already on.
+
+So the program looks, 0.5, 1.3 and 2.6 s after its first frame and once more
+as it hands over: if the driver has sent frames and never timed a pulse, it
+writes `reset` and draws the whole frame again. A healthy panel pulses every
+20 ms and is left alone. What happened is in `/run/gh0st-splash/report`, which
+any user can read. **Not yet seen to mend at boot:** the reset that worked was
+sent a minute and a half later.
+
 ## The handover to the shell
 
 The program does not guess how long the boot is.

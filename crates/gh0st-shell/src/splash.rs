@@ -42,6 +42,93 @@ const LINE_MAX: usize = 32;
 /// so a boot that hangs does not hide behind a moving one.
 pub const MAX_MS: u64 = 30_000;
 
+/// When, after the first frame, to ask whether the panel answers. Seen once
+/// on a device: after the firmware's picture, the panel stayed dark from the
+/// first time Linux set it up, and its driver's reset brought it back. Why is
+/// not known, so it is looked for and mended.
+const LOOKS_AT_MS: [u64; 3] = [500, 1_300, 2_600];
+/// Too soon after the first frame, a driver may not have timed the panel yet.
+const TOO_SOON_MS: u64 = 300;
+
+/// What can tell whether the panel answers, and reset it.
+pub trait Glass {
+    /// True only when it is known not to answer.
+    fn silent(&self) -> bool;
+    /// Resets and sets up the panel again. What it shows after is not known.
+    fn reset(&self) -> std::io::Result<()>;
+}
+
+/// A display with nothing to ask: a sim, or another panel driver.
+pub struct NoGlass;
+
+impl Glass for NoGlass {
+    fn silent(&self) -> bool {
+        false
+    }
+
+    fn reset(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// gh0st's panel driver, through its files beside the framebuffer
+/// (docs/panel-driver.md). It times the panel's TE pulses.
+pub struct Driver {
+    dir: PathBuf,
+}
+
+/// The driver sent frames and never saw the panel's pulse: no period timed,
+/// and sends gone out blind. A driver without these counters says nothing.
+fn never_pulsed(stats: &str) -> bool {
+    let value = |key: &str| {
+        stats.lines().find_map(|l| {
+            let (k, v) = l.split_once(' ')?;
+            (k == key).then(|| v.trim().parse::<i64>().ok())?
+        })
+    };
+    value("te_on").is_some() && value("period_ns") == Some(0) && value("blind") > Some(0)
+}
+
+impl Driver {
+    /// The driver's folder for the framebuffer at `path`, as `/dev/fb0`.
+    fn of(path: &Path) -> Option<Driver> {
+        let name = path.file_name()?.to_str()?;
+        Some(Driver {
+            dir: Path::new("/sys/class/graphics").join(name).join("device"),
+        })
+    }
+}
+
+impl Glass for Driver {
+    fn silent(&self) -> bool {
+        std::fs::read_to_string(self.dir.join("te_stats")).is_ok_and(|s| never_pulsed(&s))
+    }
+
+    fn reset(&self) -> std::io::Result<()> {
+        std::fs::write(self.dir.join("reset"), "1")
+    }
+}
+
+/// What happened to the panel this boot, for whoever looks afterwards. Any
+/// user can read it; nothing in it is private.
+pub struct Report(Option<PathBuf>);
+
+impl Report {
+    fn note(&self, text: &str) {
+        eprintln!("gh0st splash: {text}");
+        let Some(path) = &self.0 else {
+            return;
+        };
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o644)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)
+            .and_then(|mut f| writeln!(f, "{} ms: {text}", rt::now_ms()));
+    }
+}
+
 /// Where the shell looks for the animation. A sim only when told.
 pub fn socket(sim: bool) -> Option<PathBuf> {
     match std::env::var_os(SOCKET_ENV) {
@@ -122,6 +209,9 @@ impl Caller {
 /// The boot screen on the glass.
 struct Shown {
     display: Box<dyn Display>,
+    glass: Box<dyn Glass>,
+    /// Looks at the panel done.
+    looked: usize,
     canvas: Canvas,
     accent: Color,
     /// When the first frame went out.
@@ -136,13 +226,31 @@ fn first_frame(c: &mut Canvas, art: &Art, accent: Color) {
     line(c, accent, 0, 255);
 }
 
+/// The panel and its first frame, once there is one.
+pub type Panel = (Box<dyn Display>, Canvas, Box<dyn Glass>);
+
+impl Shown {
+    /// Resets a panel that does not answer, and draws all of it again.
+    fn mend(&mut self, report: &Report) {
+        if !self.glass.silent() {
+            return;
+        }
+        match self.glass.reset() {
+            Ok(()) => report.note("the panel did not answer: reset"),
+            Err(e) => report.note(&format!("the panel did not answer, and reset: {e}")),
+        }
+        self.display.flush_all(&self.canvas);
+    }
+}
+
 /// Draws the boot screen until a caller on `listener` is ready, or too long
 /// has passed. `open` gives the panel once there is one.
 pub fn serve(
     listener: &UnixListener,
-    mut open: impl FnMut() -> Option<(Box<dyn Display>, Canvas)>,
+    mut open: impl FnMut() -> Option<Panel>,
     accent: impl Fn() -> Color,
     max_ms: u64,
+    report: Report,
 ) -> std::io::Result<()> {
     listener.set_nonblocking(true)?;
     let art = Art::load();
@@ -156,14 +264,17 @@ pub fn serve(
         match &mut shown {
             // A shell that is ready first gets no picture drawn over it.
             None if ready.is_none() => {
-                if let Some((mut display, mut canvas)) = open() {
+                if let Some((mut display, mut canvas, glass)) = open() {
                     let accent = accent();
                     first_frame(&mut canvas, &art, accent);
                     // A real panel holds this already (`open_panel`), so
                     // nothing is sent twice.
                     display.flush(&canvas, canvas.bounds());
+                    report.note("the boot screen is up");
                     shown = Some(Shown {
                         display,
+                        glass,
+                        looked: 0,
                         canvas,
                         accent,
                         since: now,
@@ -179,9 +290,25 @@ pub fn serve(
                     line(&mut on.canvas, on.accent, due * LINE_STEP_MS, 255);
                     on.display.flush(&on.canvas, LINE);
                 }
+                if let Some(&at) = LOOKS_AT_MS.get(on.looked) {
+                    if ready.is_none() && now >= on.since + at {
+                        on.looked += 1;
+                        on.mend(&report);
+                    }
+                }
             }
         }
         if let Some(s) = &mut ready {
+            // The last chance: the shell can't tell a dark panel.
+            if let Some(on) = &mut shown {
+                if now >= on.since + TOO_SOON_MS {
+                    on.mend(&report);
+                }
+                report.note(match on.glass.silent() {
+                    true => "handing over: the panel does not answer",
+                    false => "handing over",
+                });
+            }
             let answer = match &shown {
                 None => "done -\n".to_string(),
                 Some(on) => format!("done {}\n", on.step * LINE_STEP_MS),
@@ -240,7 +367,7 @@ fn panel_path(fb_list: &str) -> Option<PathBuf> {
 /// framebuffer before the mode is set: setting it turns the panel on and
 /// sends what the framebuffer holds, so the firmware's picture is followed by
 /// the same picture, not by black.
-fn open_panel() -> Option<(Box<dyn Display>, Canvas)> {
+fn open_panel() -> Option<Panel> {
     let path = match std::env::var_os("LV_LINUX_FBDEV_DEVICE") {
         Some(p) => p.into(),
         None => panel_path(&std::fs::read_to_string("/proc/fb").ok()?)?,
@@ -252,7 +379,11 @@ fn open_panel() -> Option<(Box<dyn Display>, Canvas)> {
     if let Err(e) = fb.activate() {
         eprintln!("gh0st splash: set the mode: {e}");
     }
-    Some((Box::new(fb), canvas))
+    let glass: Box<dyn Glass> = match Driver::of(&path) {
+        Some(d) => Box::new(d),
+        None => Box::new(NoGlass),
+    };
+    Some((Box::new(fb), canvas, glass))
 }
 
 /// The home folder of the first user, from the password file.
@@ -357,17 +488,25 @@ pub fn main(args: &[String]) -> i32 {
             return 1;
         }
     };
+    let report = Report(
+        path.parent()
+            .filter(|_| sim.is_none())
+            .map(|d| d.join("report")),
+    );
     let done = match sim {
         Some(dir) => serve(
             &listener,
             || {
                 let frames = Frames::new(dir.clone(), 320, 170).ok()?;
-                Some((Box::new(frames) as Box<dyn Display>, Canvas::new(320, 170)))
+                let display = Box::new(frames) as Box<dyn Display>;
+                let glass = Box::new(NoGlass) as Box<dyn Glass>;
+                Some((display, Canvas::new(320, 170), glass))
             },
             user_accent,
             MAX_MS,
+            report,
         ),
-        None => serve(&listener, open_panel, user_accent, MAX_MS),
+        None => serve(&listener, open_panel, user_accent, MAX_MS, report),
     };
     let _ = std::fs::remove_file(&path);
     match done {
@@ -382,6 +521,8 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gh0st-splash-{name}-{}", std::process::id()));
@@ -390,19 +531,55 @@ mod tests {
         d
     }
 
+    /// A panel that answers only after `needs` resets, and counts them.
+    struct Stubborn {
+        needs: usize,
+        resets: Arc<AtomicUsize>,
+    }
+
+    impl Glass for Stubborn {
+        fn silent(&self) -> bool {
+            self.resets.load(Ordering::SeqCst) < self.needs
+        }
+
+        fn reset(&self) -> std::io::Result<()> {
+            self.resets.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
     /// The program on its own thread, drawing into PNGs.
     fn run(d: &Path, panel: bool, max_ms: u64) -> std::thread::JoinHandle<()> {
+        run_on(d, panel, max_ms, 0, Arc::new(AtomicUsize::new(0)))
+    }
+
+    fn run_on(
+        d: &Path,
+        panel: bool,
+        max_ms: u64,
+        needs: usize,
+        resets: Arc<AtomicUsize>,
+    ) -> std::thread::JoinHandle<()> {
         let listener = listen(&d.join("sock")).unwrap();
         let frames = d.join("frames");
+        let report = Report(Some(d.join("report")));
         std::thread::spawn(move || {
             let open = || {
                 if !panel {
                     return None;
                 }
                 let f = Frames::new(frames.clone(), 320, 170).ok()?;
-                Some((Box::new(f) as Box<dyn Display>, Canvas::new(320, 170)))
+                let glass = Stubborn {
+                    needs,
+                    resets: resets.clone(),
+                };
+                Some((
+                    Box::new(f) as Box<dyn Display>,
+                    Canvas::new(320, 170),
+                    Box::new(glass) as Box<dyn Glass>,
+                ))
             };
-            serve(&listener, open, || theme::MINT.accent, max_ms).unwrap();
+            serve(&listener, open, || theme::MINT.accent, max_ms, report).unwrap();
         })
     }
 
@@ -423,6 +600,50 @@ mod tests {
         assert!(line_ms.is_some_and(|ms| ms >= 200), "{line_ms:?}");
         assert!(count(&d) >= 5, "{} frames", count(&d));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_panel_that_does_not_answer_is_reset_until_it_does() {
+        let d = dir("silent");
+        let resets = Arc::new(AtomicUsize::new(0));
+        let program = run_on(&d, true, 10_000, 2, resets.clone());
+        std::thread::sleep(Duration::from_millis(1_800));
+        assert_eq!(resets.load(Ordering::SeqCst), 2, "one a look, then none");
+        assert!(hand_over(&d.join("sock")).is_some());
+        program.join().unwrap();
+        assert_eq!(resets.load(Ordering::SeqCst), 2);
+        let report = std::fs::read_to_string(d.join("report")).unwrap();
+        assert_eq!(
+            report.matches("did not answer: reset").count(),
+            2,
+            "{report}"
+        );
+        assert!(report.trim_end().ends_with("handing over"), "{report}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_shell_ready_before_the_first_look_still_gets_a_lit_panel() {
+        let d = dir("early");
+        let resets = Arc::new(AtomicUsize::new(0));
+        let program = run_on(&d, true, 10_000, 1, resets.clone());
+        std::thread::sleep(Duration::from_millis(380));
+        assert!(hand_over(&d.join("sock")).is_some());
+        program.join().unwrap();
+        assert_eq!(resets.load(Ordering::SeqCst), 1);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn only_a_panel_that_never_pulsed_is_silent() {
+        // As read on a device, dark and then reset.
+        assert!(never_pulsed("te_on 1\nperiod_ns 0\nfresh 1\nblind 90\n"));
+        assert!(!never_pulsed(
+            "te_on 1\nperiod_ns 19508988\nfresh 1\nblind 90\n"
+        ));
+        // Nothing sent yet, and other drivers.
+        assert!(!never_pulsed("te_on 0\nperiod_ns 0\nfresh 0\nblind 0\n"));
+        assert!(!never_pulsed(""));
     }
 
     #[test]

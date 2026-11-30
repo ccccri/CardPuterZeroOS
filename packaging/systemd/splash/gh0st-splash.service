@@ -18,6 +18,8 @@ Before=shutdown.target
 Type=simple
 ExecStart=/usr/bin/gh0st splash
 RuntimeDirectory=gh0st-splash
+# Its report on the panel stays after it exits, until the device stops.
+RuntimeDirectoryPreserve=yes
 # Root, for the panel before udev is done. It reads one file of the user's
 # (the palette's name) and needs nothing else.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
