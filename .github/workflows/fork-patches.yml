@@ -136,7 +136,10 @@ jobs:
             echo "version: $version"
           } > out/bin/BUILD.txt
           (cd out/bin && sha256sum gh0st* > SHA256SUMS)
-          cp "$RUNNER_TEMP/fork/tools/install-test.sh" out/bin/
+          # The boot animation's units, where the build has them. In a folder
+          # of their own: the trial installer takes SHA256SUMS for programs.
+          if [ -d packaging/systemd/splash ]; then cp -r packaging/systemd/splash out/bin/splash; fi
+          cp "$RUNNER_TEMP"/fork/tools/{install-test,splash-test,early-panel}.sh out/bin/
           tar -C out/bin -czf "out/gh0st-fork-$NAME.tar.gz" .
       - uses: actions/upload-artifact@v4
         if: steps.apply.outputs.applied == 'yes'
