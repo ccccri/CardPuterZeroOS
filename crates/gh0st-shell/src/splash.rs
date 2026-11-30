@@ -488,7 +488,11 @@ pub fn main(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let report = Report(path.parent().filter(|_| sim.is_none()).map(|d| d.join("report")));
+    let report = Report(
+        path.parent()
+            .filter(|_| sim.is_none())
+            .map(|d| d.join("report")),
+    );
     let done = match sim {
         Some(dir) => serve(
             &listener,
@@ -609,7 +613,11 @@ mod tests {
         program.join().unwrap();
         assert_eq!(resets.load(Ordering::SeqCst), 2);
         let report = std::fs::read_to_string(d.join("report")).unwrap();
-        assert_eq!(report.matches("did not answer: reset").count(), 2, "{report}");
+        assert_eq!(
+            report.matches("did not answer: reset").count(),
+            2,
+            "{report}"
+        );
         assert!(report.trim_end().ends_with("handing over"), "{report}");
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -630,7 +638,9 @@ mod tests {
     fn only_a_panel_that_never_pulsed_is_silent() {
         // As read on a device, dark and then reset.
         assert!(never_pulsed("te_on 1\nperiod_ns 0\nfresh 1\nblind 90\n"));
-        assert!(!never_pulsed("te_on 1\nperiod_ns 19508988\nfresh 1\nblind 90\n"));
+        assert!(!never_pulsed(
+            "te_on 1\nperiod_ns 19508988\nfresh 1\nblind 90\n"
+        ));
         // Nothing sent yet, and other drivers.
         assert!(!never_pulsed("te_on 0\nperiod_ns 0\nfresh 0\nblind 0\n"));
         assert!(!never_pulsed(""));
