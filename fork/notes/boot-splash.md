@@ -1,0 +1,174 @@
+# Boot splash: how the boot goes, and a design
+
+**A proposal. No code is written.** The animations are concepts drawn on a
+computer.
+
+## What the user wants
+
+- No white M5Stack screen that flashes by and looks like a bug.
+- An animation seen **from as early as possible**, for **at least a minimum
+  time**, that **lasts as long as the boot does** when the boot is longer.
+- It leaves with a pleasant transition into the lock screen.
+- The diamonds follow the theme's accent.
+
+## What happens today
+
+`fb_load.service` runs `/usr/sbin/fb_load`, from M5's driver repository. It
+draws a picture built into the program, the M5Stack logo **on a white
+ground**, once, and exits. So the white screen is not left over from
+anything: the image asks for it.
+
+`fb_load` takes a BMP path as its argument. It turns the picture a quarter
+turn, and its built-in BMP is 170x320, so a replacement is 170x320, RGB565.
+It draws one still picture only.
+
+### Measured on one device
+
+CardputerZero, Gh0st OS 0.5.2, kernel `6.18.60+rpt-rpi-v8`, one warm card,
+2026-11-30, `systemd-analyze` and unit timestamps. Times are from the start
+of the kernel. Time in the firmware before it is **not** counted and not
+measured.
+
+| At | What |
+|---|---|
+| 2.9 s | userspace starts |
+| 4.7 to 4.9 s | `systemd-modules-load` |
+| 4.7 to 5.4 s | `systemd-udev-trigger` |
+| 5.4 to 5.8 s | `systemd-udevd` starts |
+| 5.84 s | `fb_load` starts, and waits for the panel |
+| 9.28 s | `fb_load` is done: the logo is up |
+| 10.3 to 11.4 s | `user@1000` |
+| 11.4 s | `gh0st.service`, the shell, starts |
+| 11.4 s in all | `Startup finished` |
+
+So `fb_load` waits about 3.4 s for the panel, and **the logo is on screen for
+a little over 2 s** before the shell draws. `hardware-facts.md` records an
+older first boot with the panel at 8.5 s and the logo at 9.0 s.
+
+### Why the panel is late: not known yet
+
+`panel-mipi-dbi-m`, `m5ioe1` and `pwm_bl_m5stack` are modules outside the
+kernel. The panel's reset and backlight hang off the M5IOE1 expander on I2C,
+so the panel probably waits for I2C, then the expander, then the backlight.
+It may also wait for `vc4`. **This is a guess.** The kernel log has the
+answer and reading it needs root:
+
+```sh
+sudo dmesg | grep -iE 'panel|mipi|st7789|m5ioe|backlight|deferred|drm'
+```
+
+Run that before choosing how to start earlier.
+
+## The design
+
+### A small program of our own: `gh0st splash`
+
+A new role of the multi-call binary. It draws on the panel's framebuffer with
+`gh0st-ui`, so it shares the fonts, the colours and the drawing code.
+
+- `gh0st-splash.service`: `DefaultDependencies=no`, wanted by
+  `sysinit.target`, bound to the panel's device unit so it starts the moment
+  the panel exists. It takes `fb_load`'s place.
+- It draws about 20 to 30 frames a second **only while the device boots**.
+  The project's rule is no timers at idle. This one ends with the boot.
+- It writes rows that changed, as the shell does.
+
+### The handover: who says "done"
+
+The splash must not guess how long the boot is. The first screen says when it
+is ready.
+
+1. The splash listens on a Unix socket in `/run`.
+2. The shell, and first-boot setup, connect once they have everything for
+   their first frame, **before drawing it**, and send `ready`.
+3. The splash waits until the minimum time has passed since **its own first
+   frame**, finishes the turn it is on, plays the exit, lets go of the
+   display, and answers `done`.
+4. The shell draws. For the transitions that show the lock screen, the shell
+   plays the exit itself: it is the one that has the lock screen's pixels.
+   The splash then only has to hold its last frame until the shell takes
+   over.
+
+So: **shown time = the later of "boot done" and "minimum", plus the exit.**
+
+### Failing safely
+
+- No splash, or no answer in 2 s: the shell draws as today.
+- No `ready` in 30 s: the splash shows a still frame and exits, so a broken
+  boot is never hidden behind a spinner.
+- Setup, low battery and emergency screens take the panel at once.
+- The splash never holds DRM master past `done`. The shipped drop-in for
+  `fb_load` already warns that holding it keeps the picture over the shell.
+
+### The minimum time
+
+One turn of the diamonds, **1.8 s** (four steps of 450 ms). On the measured
+boot the panel comes up about 2 s before the shell, so this minimum would add
+little or nothing. If the panel comes up much earlier, the animation simply
+runs more turns. If a later change makes the panel come up late, the minimum
+makes the boot longer by up to 1.8 s. That trade is the user's to make, and
+it should be one number in one place.
+
+### A bar that can't know
+
+The boot has no measure of how far it is. The M5Stack design's bar runs toward
+90% and slows as it goes: `0.9 * (1 - exp(-t / 1.1 s))`. It never stops and
+never arrives early. On `ready` it closes the last part in about 0.2 s.
+
+### The accent
+
+The splash runs before any user session. It reads the palette's **name** from
+the first user's `config.json`, read only, and looks it up in the palettes
+built into the binary (`PALETTES` and `EARNED`). A name it does not know
+gives the default. The file is the user's, so it is untrusted input: nothing
+but that one name is used, and the read is capped in size. No colour is taken
+from the file.
+
+### Sound
+
+The shell already plays `Sound::Boot` once a boot. It should start with the
+exit, not before. A nicer chime is a separate wish.
+
+## Starting earlier
+
+In order of cost. Each needs measuring.
+
+1. **Load the panel's chain early**, with a `modules-load.d` list in order:
+   `i2c-bcm2835`, `m5ioe1`, `pwm_bl_m5stack`, `spi-bcm2835`,
+   `panel-mipi-dbi-m`. It could move the panel from about 9 s toward 5 s.
+   Cheap and easy to undo. It helps only if the wait is for modules to load
+   and not for the hardware.
+2. **Find what defers the probe** from the kernel log and remove that wait.
+3. **An initramfs with the panel's modules.** Gh0st OS has none on purpose.
+   It adds boot time of its own.
+4. **Build the drivers into the kernel.** Our own kernel is a large cost for
+   every update.
+5. **From the first instant, in firmware.** The stock Raspberry Pi firmware
+   does not drive this SPI panel. M5's own `start.elf` draws a still picture
+   there, which Gh0st OS chose not to ship. It could not animate.
+
+**No promise of an animation from power on.** What is likely within reach is
+an animation from some seconds into the kernel's boot.
+
+## The exits, drawn
+
+| Name | What happens | Length |
+|---|---|---|
+| A | The bar closes, "M5Stack" rises and fades, the lock screen comes up from black | 0.62 s |
+| B | The four diamonds light together, fly apart, and a diamond shaped window opens onto the lock screen | 0.72 s |
+| C | The lock screen comes down over the splash like a blind, with an accent line on its edge: the unlock slide, backwards | 0.52 s |
+
+A goes with the M5Stack splash and B with the diamonds. C goes with either.
+
+Every frame of A and B changes most of the screen. A full frame takes about
+17.4 ms on this SPI bus (`hardware-facts.md`), so 30 frames a second is
+reachable, with little to spare for B. C moves a flat picture and is the
+cheapest to get right. The lock screen already slides this way on unlock.
+
+## Order of work
+
+1. Read the kernel log on the device, and time the panel.
+2. `gh0st splash` with a still frame, then the handover, then the animation.
+3. The chosen exit in the shell.
+4. Starting earlier, with before and after numbers.
+5. QEMU smoke test and a real first boot, setup included.

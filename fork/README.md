@@ -46,8 +46,15 @@ before a pull request, and the diff stays readable without them.
 
 ## The log
 
-Each topic gets an entry in [CHANGES.md](CHANGES.md), with a compare link
-that shows every changed line.
+Each topic gets a page in [changes/](changes/) and a row in
+[CHANGES.md](CHANGES.md), with a compare link that shows every changed line.
+The pages are long on purpose: someone who was not there should be able to
+take a change, question it or drop it. Pictures from the simulator are in
+`img/`. Designs not yet written and things found in upstream code are in
+`notes/`.
+
+`fork/tools/` holds the trial installer, [test-install.md](test-install.md)
+says how to use it.
 
 ## Checks and builds (GitHub Actions)
 

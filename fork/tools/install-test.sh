@@ -1,0 +1,127 @@
+#!/bin/sh
+# [fork] Puts a fork-build's programs on a CardputerZero for a trial, and
+# takes them off again. It replaces only programs that are already there.
+#
+#   sh install-test.sh check            what it would do. Changes nothing
+#   sudo sh install-test.sh install     back up, then replace
+#   sudo sh install-test.sh rollback    put the backed up programs back
+#
+# Run it from the folder that holds the unpacked gh0st-device-binaries.
+# Reboot after install or rollback. fork/test-install.md has the details.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+backup=/var/backups/gh0st-fork
+# The release these programs are built to replace. Programs alone, onto
+# another version, could be older than the system they land on.
+want=0.5.2+
+# One file under four names: sudo's askpass, the root helper and the root
+# check run by these paths. pkexec refuses a symlink, so they are hard links.
+links="/usr/libexec/gh0st-helper /usr/libexec/gh0st-askpass /usr/libexec/gh0st-root-check"
+names="gh0st gh0st-camera gh0st-files gh0st-keyboard gh0st-keyring gh0st-media
+gh0st-settings gh0st-store gh0st-term gh0st-text gh0st-update"
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+need_root() {
+    [ "$(id -u)" -eq 0 ] || die "run it with sudo"
+}
+
+relink() {
+    for l in $links; do
+        if [ -e "$l" ]; then
+            ln -f /usr/bin/gh0st "$l"
+        fi
+    done
+}
+
+# Copies beside the target, then renames over it: a program that is running
+# keeps its old file, and a power cut never leaves half a program.
+put() {
+    install -o root -g root -m 755 "$1" "$2.fork-new"
+    mv -f "$2.fork-new" "$2"
+}
+
+targets() {
+    for n in $names; do
+        if [ -f "/usr/bin/$n" ] && [ ! -L "/usr/bin/$n" ] && [ -f "$here/$n" ]; then
+            echo "$n"
+        fi
+    done
+}
+
+verify() {
+    [ -f "$here/SHA256SUMS" ] || die "no SHA256SUMS beside the script"
+    (cd "$here" && sha256sum --quiet -c SHA256SUMS) || die "a file is damaged"
+    for n in $(targets); do
+        # An ELF file for aarch64: the magic, then machine 183 at byte 18.
+        [ "$(od -An -tx1 -N4 "$here/$n" | tr -d ' ')" = 7f454c46 ] || die "$n is not a program"
+        [ "$(od -An -tu1 -j18 -N1 "$here/$n" | tr -d ' ')" = 183 ] || die "$n is not for this CPU"
+    done
+}
+
+version() {
+    dpkg-query -W -f='${Version}' gh0st
+}
+
+show() {
+    verify
+    echo "installed gh0st: $(version)"
+    sed 's/^/build /' "$here/BUILD.txt"
+    echo "would replace:"
+    for n in $(targets); do echo "  /usr/bin/$n"; done
+    echo "would relink to /usr/bin/gh0st: $links"
+    case $(version) in
+        "$want"*) echo "version: ok" ;;
+        *) echo "version: NOT $want, install would refuse" ;;
+    esac
+}
+
+do_install() {
+    need_root
+    verify
+    case $(version) in
+        "$want"*) ;;
+        *) die "gh0st is $(version), these programs are for $want. Nothing changed" ;;
+    esac
+    [ -n "$(targets)" ] || die "nothing to replace"
+    # The first backup is the one that matters: a second install must never
+    # save our programs over the release's.
+    if [ ! -f "$backup/VERSION" ]; then
+        mkdir -p "$backup/bin"
+        for n in $(targets); do cp -p "/usr/bin/$n" "$backup/bin/$n"; done
+        (cd "$backup/bin" && sha256sum gh0st* >../SHA256SUMS)
+        version >"$backup/VERSION"
+        echo "backed up the release's programs to $backup"
+    else
+        echo "keeping the backup already in $backup ($(cat "$backup/VERSION"))"
+    fi
+    for n in $(targets); do put "$here/$n" "/usr/bin/$n"; done
+    relink
+    sync
+    echo "installed. Reboot now: sudo reboot"
+}
+
+do_rollback() {
+    need_root
+    [ -f "$backup/VERSION" ] || die "no backup in $backup"
+    # An update since the install put newer programs there already. Putting
+    # the old ones back would then be a downgrade.
+    [ "$(version)" = "$(cat "$backup/VERSION")" ] ||
+        die "gh0st is now $(version), the backup is $(cat "$backup/VERSION"). Use: apt-get install --reinstall gh0st gh0st-term gh0st-camera gh0st-media"
+    (cd "$backup/bin" && sha256sum --quiet -c ../SHA256SUMS) || die "the backup is damaged"
+    for f in "$backup"/bin/gh0st*; do put "$f" "/usr/bin/$(basename "$f")"; done
+    relink
+    sync
+    echo "the release's programs are back. Reboot now: sudo reboot"
+}
+
+case ${1:-} in
+    check) show ;;
+    install) do_install ;;
+    rollback) do_rollback ;;
+    *) die "usage: install-test.sh check | install | rollback" ;;
+esac

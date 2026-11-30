@@ -1,78 +1,63 @@
 # Changes over upstream
 
-Newest first. One entry per topic. How we work is in [README.md](README.md).
+An index, newest first. Each topic has a long page in [changes/](changes/),
+with the reason, the user's feedback round by round, the code file by file,
+what was tested and what was not. How we work is in [README.md](README.md).
 
-## Template
+**Upstream base on 2026-11-30:** `dev` at `a633047` (0.5.2 and seven commits
+after it). Nothing has been sent upstream. No pull request is open.
 
-```md
-## <Area: what changed>
+| Topic | Page | Every changed line | State |
+|---|---|---|---|
+| Store: app page, screenshots ahead, system apps | [store.md](changes/store.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store) | CI passed. Not run on a device. Root side never run on real apt |
+| UI: hold popup | [hold-popup.md](changes/hold-popup.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup) | CI passed. Not run on a device |
+| UI: battery and Wi-Fi in the top bar | [status-bar.md](changes/status-bar.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar) | CI passed. Pictures approved on the panel. Not run on a device |
 
-- **Branch:** `feat/<topic>`, from upstream `dev` at `<commit>`
-- **Diff:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/<topic>
-- **Why:**
-- **Files:** path, and what changed in it
-- **Tested:** CI run, simulator, device. Say what was not tested
-- **Cost on the device:** memory, speed, idle wakeups
-- **Upstream:** not sent, or the pull request link
-```
+## The three together
 
-## Fork: both UI changes together, to try on a device
-
-- **Branch:** `device`, upstream `dev` with `feat/status-bar` and
-  `feat/hold-popup` merged. No work of its own
-- **Tested:** [ci](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46430801387)
-  and [fork-build](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46430807210)
-  passed. Not yet installed on a device
+- **Branch:** `device`, upstream `dev` with the three topics merged. No work
+  of its own. [Compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...device)
+- **Tested:** at `4d1f372`,
+  [ci](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46440790633) and
+  [fork-build](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46440801237)
+  passed. Not yet installed on a device. How to try it:
+  [test-install.md](test-install.md)
 - **Upstream:** not meant to be sent
 
-## UI: a hold popup that is its own progress bar
+## Designs and findings, no code
 
-- **Branch:** `feat/hold-popup`, from upstream `dev` at `dbfb47f`
-- **Diff:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup
-- **Why:** the thin bar under the toast's text looked tacked on. Now the
-  capsule is the progress: a badge grows into the fill and the words change
-  colour as it passes. Chosen among four drawn looks
-- **Files:** `crates/gh0st-ui/src/widgets.rs` (`hold_popup`),
-  `crates/gh0st-app/src/runtime.rs` (Esc to leave an app),
-  `crates/gh0st-shell/src/run.rs` (Esc held on home, and its hint),
-  `crates/gh0st-ui/examples/design.rs` (pictures), `docs/design.md`.
-  Keys held on the action bar, the other hints and the banners are unchanged
-- **Tested:** [ci](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46429534332)
-  and [fork-build](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46429539879)
-  passed, and the popup's pictures were looked at. No new test of its own.
-  Not run on a device: the animation and its speed are not checked
-- **Cost on the device:** not measured. Each frame of the hold blends the
-  whole screen once and draws the words once per row of the fill
-- **Upstream:** not sent
-
-## UI: battery with the percent inside, a Wi-Fi fan
-
-- **Branch:** `feat/status-bar`, from upstream `dev` at `dbfb47f`
-- **Diff:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar
-- **Why:** the battery and its number took about twice the room, and the four
-  signal bars read as mobile signal. On the panel a filled fan read far better
-  than thin arcs, and bold digits better than one pixel strokes. A 25x13 pill
-  looked heavy there, so it is 23x11
-- **Files:** `crates/gh0st-ui/src/widgets.rs` (battery, Wi-Fi fan, the bolt
-  test replaced, a compile-time fit check),
-  `crates/gh0st-ui/examples/mockups.rs` (new: each case at panel size),
-  `docs/design.md` (what the bar shows)
-- **Tested:** [ci](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46422618636)
-  and [fork-build](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46422624320)
-  passed on the last commit, and the screenshots were looked at. Not run on a
-  device: only the pictures were viewed on its screen
-- **Cost on the device:** not measured
-- **Upstream:** not sent. The lower pill was approved from its pictures on the panel
+- [Boot splash: how the boot goes, and a design](notes/boot-splash.md)
+- [Found along the way](notes/found-along-the-way.md): things seen in
+  upstream code
 
 ## Fork: how we work, and cloud builds
 
 - **Branch:** `main`, only in this fork
 - **Why:** document each change, and build and see it without tools on the
   computer
-- **Files:** `fork/README.md`, `fork/CHANGES.md`,
+- **Files:** `fork/` (these pages, pictures, the trial installer) and
   `.github/workflows/fork-build.yml`. No upstream file is changed
-- **Tested:** on upstream `dev` at `dbfb47f`:
-  [ci](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46289626297) and
-  [fork-build](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46289629485)
-  passed. The built files were not opened or run on a device
+- **Settings on GitHub:** the `apt` workflow is disabled. To bring `dev` up to
+  upstream, `os` is disabled for the sync and enabled again after, so the
+  push does not replace this fork's `test-build` release
 - **Upstream:** not meant to be sent
+
+## Template for a new topic
+
+```md
+# <Area: what changed>
+
+- **Branch:** `feat/<topic>`
+- **Every changed line:** compare link
+- **Based on:** upstream `dev` at `<commit>`
+- **State:**
+
+## Why
+## What it does now
+## How it was chosen
+## Code, file by file
+## Cost on the device
+## Tests
+## Not checked
+## To take only this
+```
