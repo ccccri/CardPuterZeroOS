@@ -71,7 +71,7 @@ Description=Boot test: write down this boot's times
 # Waits for the boot to be over, writes one line, and is done.
 [Service]
 Type=simple
-ExecStart=/bin/sh -c 'sleep 30; exec sh "$here/boot-record.sh" line'
+ExecStart=/bin/sh -c 'sleep 8; exec sh "$here/boot-record.sh" line'
 
 [Install]
 WantedBy=default.target

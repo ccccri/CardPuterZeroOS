@@ -48,13 +48,32 @@ gap.
 If it holds, upstream would ship the unit from `gh0st-base`. It stays a trial
 script until it is measured.
 
-## The early panel
+## The early panel: measured, and dropped
 
-[early-panel.sh](../tools/early-panel.sh) brings the panel up at 6.55 s where
-it came at 8.50 s. With the firmware picture on screen, that only decides
-when the line starts to run. **Over single boots, `sysinit` came later with
-it: 7.54 s without, 8.41 s with, 8.82 s with the animation too.** It may cost
-more than it gives. It needs boots with and without before it stays.
+[early-panel.sh](../tools/early-panel.sh) brought the panel up two seconds
+sooner. With the firmware's picture on screen, that only decided when the
+line started to run. 2026-11-30, same programs and speed change, kernel
+seconds:
+
+| Early panel | Boot | `basic` | Linux has the panel | **Shell** | Boot screen hands over |
+|---|---|---|---|---|---|
+| on | 1 | 8.52 | not recorded | 10.47 | not recorded |
+| on | 2 | 8.49 | 7.16 | 10.45 | 10.87 |
+| on | 3 | 8.53 | 7.01 | 10.58 | 11.02 |
+| off | 4 | 7.59 | 9.05 | **9.76** | 10.06 |
+| off | 5 | 7.68 | 8.85 | **10.10** | 10.59 |
+
+Boot 1 ran an older build of the boot screen; 1 and 2 were read over SSH, and
+3 to 5 were written by [boot-record.sh](../tools/boot-record.sh), which lost
+three more boots that were ended before its 30 s wait was over (it waits 8 s
+now).
+
+**Without the early panel** the system's services start about 0.9 s sooner,
+the shell about half a second sooner, and the two settings do not overlap.
+The price: the line runs for about 1.2 to 1.7 s, where it ran for about 4.
+**It is off, and not part of any trial.** Why loading the panel early slows
+the rest is not known: it was not looked into. Five boots on one device. No
+boot needed the panel reset.
 
 ## Looked at, left alone
 
