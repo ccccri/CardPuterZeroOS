@@ -6,7 +6,7 @@
 
 use crate::canvas::Canvas;
 use crate::color::{mix, rgb};
-use crate::theme::PANEL_OFF;
+use crate::theme::{BOOT_TRACK as TRACK, BOOT_WHITE as WHITE, PANEL_OFF};
 use crate::{Color, Rect};
 
 /// How long the way out takes.
@@ -19,10 +19,6 @@ const LINE_PERIOD_MS: u64 = 1_100;
 pub const LINE: Rect = Rect::new(112, 156, 96, 2);
 /// How long the lit part of the line is.
 const LINE_LIT: f32 = 30.0;
-const TRACK: Color = rgb(0x22, 0x24, 0x27);
-/// The still picture's white. It can't follow the theme: the firmware shows
-/// it before any config can be read.
-const WHITE: Color = rgb(0xf4, 0xf4, 0xf4);
 
 /// The words and the rule between them, as drawn for the approved design: a
 /// grey picture of the panel's size, white on black.
