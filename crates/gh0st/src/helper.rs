@@ -1312,6 +1312,7 @@ fn edge_sources(stable: &str) -> Option<String> {
 pub fn main(args: &[String]) -> i32 {
     let Some(v) = parse(args) else {
         eprintln!(
+            // [fork] The usage gains store-system-remove and store-system-install.
             "usage: gh0st-helper logs off|ram|persistent | ssh on|off | gpu-mem 16..256 | \
              regdom XX | cpu balanced|power-saver|performance | hostname NAME | swap MB | \
              swap-comp zstd|lz4|lzo-rle | swappiness 0..200 | set-time EPOCH | ntp on|off | \

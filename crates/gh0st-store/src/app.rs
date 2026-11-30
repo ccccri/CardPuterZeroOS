@@ -9,17 +9,17 @@ use crate::pics::Pics;
 use crate::{shots, system, words};
 use gh0st_app::cycle;
 use gh0st_app::gfx::Rect;
-use gh0st_app::gfx::icon::{self, IconSize};
+use gh0st_app::gfx::icon::{self, IconSize};  // [fork] Thumbnail placeholders.
 use gh0st_app::gfx::image::Image;
 use gh0st_app::gfx::widgets::{self, AppItem, Visual};
 use gh0st_app::helper::{Finished, Helper};
 use gh0st_app::prelude::*;
-use gh0st_core::apps::stock_key;
+use gh0st_core::apps::stock_key;  // [fork] Home's hide key.
 use gh0st_core::config::key;
 use gh0st_core::rootapps;
 use gh0st_core::store::{self, About, App, Catalog, Flags, Icons, Mirror, Outcome, State};
 use gh0st_core::update::{self, Phase, Progress};
-use std::cell::Cell;
+use std::cell::Cell;  // [fork] The page's scroll limit.
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -85,6 +85,7 @@ impl Filter {
             Filter::All => "All apps",
             Filter::Updates => "Updates",
             Filter::Installed => "Installed",
+            // [fork] The System view's name.
             Filter::System => "System",
             // The short name: the top bar drops a context that doesn't fit
             // beside the battery.
@@ -240,6 +241,7 @@ impl Store {
             view: View::Browse,
             about: None,
             adds: Vec::new(),
+            // [fork] The page's scroll, its thumbnails, the system apps.
             page_at: 0,
             page_max: Cell::new(0),
             thumbs: Vec::new(),
@@ -1699,6 +1701,7 @@ impl Page for Store {
     }
 
     fn commands(&self, c: &mut Commands) {
+        // [fork] Find works from the System view too.
         let list = matches!(self.view, View::List | View::Browse | View::System);
         let n = self.updates().len();
         c.group("Store");
@@ -2046,6 +2049,7 @@ impl Store {
             a
         });
         self.adds = self.adds_for(&p);
+        // [fork] Removed: self.scroll.reset(), as the page scrolls itself now.
         self.view = View::Detail(p);
         // [fork] From its top, and its screenshots start coming.
         self.page_at = 0;

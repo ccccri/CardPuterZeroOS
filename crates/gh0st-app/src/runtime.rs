@@ -1696,6 +1696,7 @@ impl Runtime {
                         }
                         Some(h) if h.what == Held::Chip(n) => Look::Hold(h.pc),
                         // A red chip stays red while its key is down.
+                        // [fork] A yellow chip stays yellow while its key is down.
                         _ if self.pressed.is_some_and(|p| p.1 == n)
                             && !matches!(
                                 c.look,
