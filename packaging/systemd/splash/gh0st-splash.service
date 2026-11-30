@@ -3,7 +3,8 @@
 [Unit]
 Description=Boot animation
 DefaultDependencies=no
-After=local-fs.target
+# Only /home, for the palette's name. Not local-fs.target: that waits for
+# every mount, the boot partition too, long after the panel is up.
 RequiresMountsFor=/home
 # First-boot setup draws by itself and says nothing to us: no animation then.
 ConditionPathExists=!/var/lib/gh0st/setup

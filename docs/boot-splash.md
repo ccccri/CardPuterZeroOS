@@ -6,8 +6,10 @@ fly apart, and a diamond shaped window opens onto it (720 ms).
 
 It takes the place of the logo `fb_load` draws, which is on white.
 
-**Not yet timed or seen on a device.** What is below the pixels is tested on
-a host only.
+**Seen on one CardputerZero**, filmed: the panel lit, the diamonds ran and
+the way out opened onto the lock screen. One frame of noise showed on part of
+the glass just before the first diamonds, as the panel was turned on. First
+boot, setup and the image build are not tried.
 
 ## Pieces
 
@@ -51,8 +53,8 @@ late. It is `MIN_MS`, one number.
 With no fbcon (`fbcon=map:off`), writes to the framebuffer reach the glass
 only once something has set the mode, which `fb_load` did through DRM. The
 program asks for it with a forced `FBIOPUT_VSCREENINFO` (`Framebuffer::
-activate`). **This is the part to watch on a first device run.** If the screen
-stays dark until the shell draws, this is where to look.
+activate`). On the one device tried, that lit the panel. If a screen stays
+dark until the shell draws, this is where to look.
 
 The panel is found by its name in `/proc/fb`, as `/dev/fb_lcd` is udev's and
 may not exist yet.
