@@ -5,8 +5,8 @@
 - **Based on:** upstream `dev` at `a633047`
 - **State:** built, upstream's checks pass in CI. The firmware's file is the
   same bytes as Raspberry Pi's own assembler makes. **Booted on one device:
-  the whole sequence shows, from the firmware to the lock screen**, with one
-  glitch at the handover. A fix for it is in, and has not been booted
+  the whole sequence shows, from the firmware to the lock screen.** The one
+  glitch at the handover, and the dark panel, are fixed (build `fddd949`)
 
 ## Why
 
@@ -144,9 +144,17 @@ happened when tried again on a running device. The file now ends with MADCTL
 no turned copy, no `did not answer` in the report, and a shorter blank. A
 short one is still expected, as the driver resets the panel.
 
+### Confirmed
+
+Build `fddd949`, one boot: the user reports the glitch gone, and the report
+reads only `the boot screen is up` (7.01 s) and `handing over` (11.02 s). **No
+reset was needed.** So the file's MADCTL was the cause of both. The shell
+started at 10.58 s. That boot was not filmed, so how long the blank now lasts
+is not measured.
+
 ## Not checked
 
-1. **That the file's new ending removes the glitch and the dark panel.**
+1. The blank's length now, and more boots than one.
 2. What the file adds to the firmware's part of the boot.
 3. Removing the blank left over would be a change in the panel driver: not
    to reset a panel the firmware has lit.
