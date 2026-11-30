@@ -218,12 +218,39 @@ In order of cost. Each needs measuring.
    It adds boot time of its own.
 4. **Build the drivers into the kernel.** Our own kernel is a large cost for
    every update.
-5. **From the first instant, in firmware.** The stock Raspberry Pi firmware
-   does not drive this SPI panel. M5's own `start.elf` draws a still picture
-   there, which Gh0st OS chose not to ship. It could not animate.
+5. **Before Linux, in firmware: possible.** This page first said the stock
+   firmware could not. That was wrong, see below. It gives a still picture.
 
 **No promise of an animation from power on.** What is likely within reach is
 an animation from some seconds into the kernel's boot.
+
+### Drawing before Linux (found later on 2026-11-30)
+
+The user's point: most of the dark wait is before the panel's Linux driver, so
+an animation in Linux is seen for a few seconds only.
+
+- Raspberry Pi announced early splash screens for SPI and I2C panels on
+  2026-09-04, naming M5Stack's small CM0 computer as what prompted it:
+  [the post](https://www.raspberrypi.com/news/configure-early-boot-splash-screens-for-spi-and-i2c-based-displays/).
+  A script (SPI and I2C writes and delays) is assembled with
+  [splashasm](https://github.com/raspberrypi/utils/tree/master/splashasm), and
+  `splash_screen=<file>` in `config.txt` names it. The post calls it beta
+  firmware. A third party's article says the panel lights about two seconds
+  after power on.
+- The official examples include an ST7789 at 170x320 with column offset 35,
+  this panel's shape, on SPI0 with DC on GPIO25, this panel's wiring.
+- M5's image does this with its own `start.elf`, `fixup.dat` and
+  `CardputerZero_splash_custom.bin`, as a community build script shows
+  ([jmas/cpzos](https://github.com/jmas/cpzos)).
+- The **stock** `start.elf` on the test device (`raspi-firmware`
+  1:1.20260915-1) contains the text `splash_screen`. So it may need neither
+  M5's firmware nor the beta. **Not tried.**
+
+Not known: whether this firmware honours the line on a CM0, whether the panel
+needs anything over I2C first (its reset and backlight are on the M5IOE1; the
+backlight is already lit at power on), and what the glass shows when Linux's
+driver takes over. Delays in the script hold up the boot, so it is a place for
+a still picture, not a loop.
 
 ## The exits, drawn
 
