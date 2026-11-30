@@ -23,7 +23,7 @@ assistant (Claude), and judged on a real CardputerZero.
 | **Store: screenshots** | They load quietly as the page opens | [store](fork/changes/store.md#2-screenshots-come-ahead) |
 | **Store: system apps** | A System section: what each app does, hide it, and remove or reinstall the few that can safely go | [store](fork/changes/store.md#3-system-apps) |
 
-| **Boot animation** | Four diamonds in your accent while it boots, then they open onto the lock screen, in place of the white logo. **New, not yet tried on a device** | [boot-splash](fork/changes/boot-splash.md) |
+| **Boot animation** | Four diamonds in your accent while it boots, then they open onto the lock screen, in place of the white logo. Seen on one device. Whether it slows the boot is still being measured | [boot-splash](fork/changes/boot-splash.md) |
 
 **How far each is tested** is on its page. In short: CI passes, and the top
 bar, the popup and the Store's pages have been seen running on one device.

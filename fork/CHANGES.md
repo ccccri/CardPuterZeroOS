@@ -9,7 +9,7 @@ after it). Nothing has been sent upstream. No pull request is open.
 
 | Topic | Page | Every changed line | State |
 |---|---|---|---|
-| Boot: an animation that opens onto the first screen | [boot-splash.md](changes/boot-splash.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash) | CI passed. **Never seen on a panel** |
+| Boot: an animation that opens onto the first screen | [boot-splash.md](changes/boot-splash.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash) | CI passed. Seen booting on one device. Boot time not settled |
 | Store: app page, screenshots ahead, system apps | [store.md](changes/store.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store) | CI passed. Pages used on one device. Root side never run on real apt |
 | UI: hold popup | [hold-popup.md](changes/hold-popup.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup) | CI passed. Approved running on one device |
 | UI: battery and Wi-Fi in the top bar | [status-bar.md](changes/status-bar.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar) | CI passed. Approved running on one device |

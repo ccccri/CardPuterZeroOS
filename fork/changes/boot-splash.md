@@ -3,9 +3,9 @@
 - **Branch:** `feat/boot-splash`
 - **Every changed line:** [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash)
 - **Based on:** upstream `dev` at `a633047`
-- **State:** built, and upstream's checks pass in CI. The two programs were
-  joined under `--sim` on a device's own CPU, without root. **Never seen on a
-  panel. Never run as a boot unit.**
+- **State:** built, upstream's checks pass in CI, and **seen booting on one
+  device** (build `b8fd48f`), filmed by the user. One change since: the unit
+  no longer waits for every mount. That one has not been booted
 
 ## Why
 
@@ -73,19 +73,44 @@ The 1.8 s minimum makes a boot longer whenever the panel comes up less than
   `--sim`; with the old binary installed the drop-in lets the logo show
 - `apply-patches.sh` puts all four topics on upstream `dev`
 
+## On the device
+
+One boot, with the early panel trial also on, filmed at 24 frames a second.
+
+- The panel lit, so `activate` does its job. The unit ran and exited with
+  success, `fb_load` was skipped by its condition, and no unit failed.
+- The diamonds ran for about 3.9 s, then the way out played whole, onto the
+  real lock screen. The accent was the user's palette (Phantom).
+- **One frame of noise** on the left third of the glass came just before the
+  first diamonds. A likely reading: the camera caught the first transfer as
+  the panel was turned on. Not looked into.
+- **The animation started late.** Its unit started at 8.2 s, as
+  `local-fs.target` waited for the boot partition. The panel was up at about
+  6.55 s (the trial before), `/home` at 5.9 s. The unit now waits for
+  `/home` only.
+
+### The boot may be slower: not settled
+
+| One boot each | Shell started | `sysinit` |
+|---|---|---|
+| Release programs | 11.35 s | 7.54 s |
+| Early panel | 11.94 s | 8.41 s |
+| Early panel and animation | 12.29 s | 8.81 s |
+
+The animation did not hold the shell: its minimum had passed. The way out
+adds 0.72 s before the lock screen. Whether `sysinit` is later because of
+these units or by chance can't be told from single boots. **It needs several
+boots with each setting before this is called done.**
+
 ## Not checked
 
-In order of risk.
-
-1. **Does the panel light?** Nothing before this program sets the mode.
-   `activate` is there for that, and only a real boot can show it works.
-2. The unit's sandbox lines at that point of the boot.
-3. The first frame's timing: whether it comes before or after udev, and
-   whether `/proc/fb` names the panel by then.
-4. First-boot setup (the animation is meant to stay away) and the image
+1. The unit starting earlier, on a real boot.
+2. Boot times over several boots, with and without.
+3. First-boot setup (the animation is meant to stay away) and the image
    build with the new unit.
-5. Shutdown and restart: nothing new draws there. The white logo is only at
+4. Shutdown and restart: nothing new draws there. The white logo is only at
    boot.
+5. Another palette, and a light one.
 
 ## To take only this
 

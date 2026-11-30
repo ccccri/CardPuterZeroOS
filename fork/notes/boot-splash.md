@@ -50,6 +50,11 @@ start plus a little. That match is an estimate, good to about half a second.
 boot `fb_load` showed nothing that lasted. A likely reason, not checked: it
 closes at once, and the empty framebuffer comes back over its picture.
 
+The kernel log of that boot, saved with `sudo`: the early unit ran from 4.62
+to 5.29 s, the expander's probe took **18 ms** (not the 0.7 s read above, so
+shortening it is worth nothing), and the panel was up at **6.55 s** against
+8.50 s before. The second start at 8.07 s is in the journal too.
+
 What it means for the animation: from the panel's setup to the lock screen
 there were about **4.9 s**. The blank before that, some 11 s from the
 backlight, is firmware and early kernel, which a program of ours cannot draw
