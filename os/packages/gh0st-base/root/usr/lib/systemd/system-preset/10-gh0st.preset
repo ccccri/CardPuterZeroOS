@@ -4,6 +4,8 @@ enable NetworkManager.service
 enable systemd-timesyncd.service
 enable bluetooth.service
 enable fb_load.service
+# [fork] The boot animation, in fb_load's place (docs/boot-splash.md).
+enable gh0st-splash.service
 enable gh0st-grow-root.service
 enable gh0st-setup.service
 # The daily update check (Settings > System > Updates turns it off).

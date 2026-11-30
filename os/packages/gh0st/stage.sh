@@ -52,6 +52,12 @@ install -D -m 755 "$up/90-gh0st-update" "$dest/usr/lib/NetworkManager/dispatcher
 st=$pk/systemd/store
 install -m 644 -t "$dest/usr/lib/systemd/system" "$st/gh0st-store.service"
 install -D -m 644 "$st/gh0st-store.tmpfiles" "$dest/usr/lib/tmpfiles.d/gh0st-store.conf"
+# [fork begin] The boot animation: its unit, and the drop-in that stands
+# fb_load aside while this binary can show it (docs/boot-splash.md).
+install -m 644 -t "$dest/usr/lib/systemd/system" "$pk/systemd/splash/gh0st-splash.service"
+install -D -m 644 "$pk/systemd/splash/fb_load-gh0st-splash.conf" \
+    "$dest/usr/lib/systemd/system/fb_load.service.d/gh0st-splash.conf"
+# [fork end]
 # The keyring's vault folder (docs/keyring.md).
 install -D -m 644 "$pk/systemd/keyring/gh0st-keyring.tmpfiles" \
     "$dest/usr/lib/tmpfiles.d/gh0st-keyring.conf"

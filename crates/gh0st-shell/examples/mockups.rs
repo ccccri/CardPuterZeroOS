@@ -304,6 +304,20 @@ fn lock(t: &Theme, field: Option<usize>, ready: bool, note: Option<(Tone, &str)>
     c
 }
 
+// [fork begin]
+/// The boot animation's second step, or `out` milliseconds into the way out
+/// from it onto the lock screen.
+fn boot(t: &Theme, out: Option<u64>) -> Canvas {
+    let mut c = lock(t, None, true, None);
+    let next = c.clone();
+    match out {
+        Some(ms) => gh0st_ui::splash::reveal(&mut c, &next, t.c.accent, 1, ms),
+        None => gh0st_ui::splash::frame(&mut c, t.c.accent, 1),
+    }
+    c
+}
+// [fork end]
+
 /// The unlock a third of the way through: the lock screen sliding up off
 /// home.
 fn unlocking(t: &Theme, stock: Option<&Path>) -> Canvas {
@@ -503,6 +517,12 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
             ("switcher", switcher_scene(&t, stock, 2, 1)),
             ("lock", lock(&t, None, true, None)),
             ("lock-unlocking", unlocking(&t, stock)),
+            // [fork begin] The boot animation and its way out onto the lock.
+            ("boot-loop", boot(&t, None)),
+            ("boot-out-180", boot(&t, Some(180))),
+            ("boot-out-400", boot(&t, Some(400))),
+            ("boot-out-520", boot(&t, Some(520))),
+            // [fork end]
             (
                 "prompt-approve",
                 ask(&t, Origin::Daemon(1), approve(), 0, false, false),

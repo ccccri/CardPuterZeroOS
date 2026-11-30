@@ -1,0 +1,28 @@
+# [fork] The boot animation (docs/boot-splash.md). It draws from the moment
+# the panel exists until the shell says its first frame is ready, then exits.
+[Unit]
+Description=Boot animation
+DefaultDependencies=no
+After=local-fs.target
+RequiresMountsFor=/home
+# First-boot setup draws by itself and says nothing to us: no animation then.
+ConditionPathExists=!/var/lib/gh0st/setup
+ConditionVirtualization=!container
+Conflicts=shutdown.target
+Before=shutdown.target
+
+# Not a oneshot: the boot must never wait for it.
+[Service]
+Type=simple
+ExecStart=/usr/bin/gh0st splash
+RuntimeDirectory=gh0st-splash
+# Root, for the panel before udev is done. It reads one file of the user's
+# (the palette's name) and needs nothing else.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=sysinit.target
