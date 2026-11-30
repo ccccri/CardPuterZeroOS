@@ -813,7 +813,13 @@ fn apt_one(pkg: &str, verb: &[&str]) -> Result<(), Failure> {
     rep.keep_item = true;
     rep.phase(Phase::Install, pkg);
     let mut argv = verb.to_vec();
-    argv.extend(["-o", "APT::Status-Fd=3", "-o", "DPkg::Lock::Timeout=120", pkg]);
+    argv.extend([
+        "-o",
+        "APT::Status-Fd=3",
+        "-o",
+        "DPkg::Lock::Timeout=120",
+        pkg,
+    ]);
     let (code, out) = update::apt("apt-get", &argv, &mut rep, until_dpkg());
     if code != Some(0) {
         return Err(apt_failure(&out));

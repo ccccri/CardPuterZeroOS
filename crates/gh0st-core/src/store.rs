@@ -759,8 +759,7 @@ impl Request {
 // the Store may remove them and put them back. A fixed list, here where both
 // the root helper and the engine read it: no catalog or app can add to it.
 /// The terminal is not on it: apps made for a terminal run inside it.
-pub const SYSTEM_PACKAGES: [&str; 3] =
-    ["gh0st-camera", "gh0st-media", "m5cardputerzero-recorder"];
+pub const SYSTEM_PACKAGES: [&str; 3] = ["gh0st-camera", "gh0st-media", "m5cardputerzero-recorder"];
 
 pub fn is_system_package(s: &str) -> bool {
     SYSTEM_PACKAGES.contains(&s)

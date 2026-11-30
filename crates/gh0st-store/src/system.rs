@@ -219,7 +219,12 @@ mod tests {
             .collect();
         assert_eq!(removable, store::SYSTEM_PACKAGES);
         for a in APPS {
-            assert_eq!(a.keeps.is_empty(), a.kind() != Kind::Removable, "{}", a.name);
+            assert_eq!(
+                a.keeps.is_empty(),
+                a.kind() != Kind::Removable,
+                "{}",
+                a.name
+            );
         }
     }
 

@@ -1397,7 +1397,14 @@ mod tests {
     fn system_apps_take_only_the_fixed_list() {
         for verb in ["store-system-remove", "store-system-install"] {
             assert!(parse(&args(&format!("{verb} gh0st-camera"))).is_some_and(|v| v.gated()));
-            for no in ["gh0st", "gh0st-term", "gh0st-base", "sudo", "acidzero", "-y"] {
+            for no in [
+                "gh0st",
+                "gh0st-term",
+                "gh0st-base",
+                "sudo",
+                "acidzero",
+                "-y",
+            ] {
                 assert_eq!(parse(&args(&format!("{verb} {no}"))), None, "{verb} {no}");
             }
         }
