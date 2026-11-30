@@ -2,20 +2,24 @@
 //! and its screenshots full screen. It reads the verified catalog the
 //! engine keeps, watches the engine's files with inotify, and asks
 //! gh0st-helper to refresh, install or remove. Nothing touches the network
-//! until the user asks.
+//! until the user asks. [fork] Opening an app's page asks for its
+//! screenshots, which then come one at a time behind the page.
 
 use crate::pics::Pics;
-use crate::{shots, words};
+use crate::{shots, system, words};
 use gh0st_app::cycle;
 use gh0st_app::gfx::Rect;
+use gh0st_app::gfx::icon::{self, IconSize};
 use gh0st_app::gfx::image::Image;
 use gh0st_app::gfx::widgets::{self, AppItem, Visual};
 use gh0st_app::helper::{Finished, Helper};
 use gh0st_app::prelude::*;
+use gh0st_core::apps::stock_key;
 use gh0st_core::config::key;
 use gh0st_core::rootapps;
 use gh0st_core::store::{self, About, App, Catalog, Flags, Icons, Mirror, Outcome, State};
 use gh0st_core::update::{self, Phase, Progress};
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -25,12 +29,17 @@ const APP_ICON: &str = "shopping-bag";
 const ASK_PASSWORD: u32 = 900;
 const ASK_INSTALL: u32 = 1;
 const ASK_ROOT: u32 = 2;
+/// [fork]
+const ASK_SYSTEM_REMOVE: u32 = 3;
 /// Helper calls.
 const REFRESH: u32 = 1;
 const INSTALL: u32 = 2;
 const REMOVE: u32 = 3;
 const UPGRADE: u32 = 4;
 const GRANT: u32 = 5;
+/// [fork]
+const SYSTEM_REMOVE: u32 = 6;
+const SYSTEM_INSTALL: u32 = 7;
 /// Menu commands.
 const CMD_REFRESH: u32 = 10;
 const CMD_UPDATE_ALL: u32 = 11;
@@ -43,7 +52,20 @@ const START_MS: u64 = 15_000;
 const SEGMENT_MS: u64 = 60;
 /// Icon sizes: a list row's badge, and the detail page's.
 const ROW_ICON: u32 = 20;
-const DETAIL_ICON: u32 = 30;
+/// [fork begin] An app's page scrolls as one. Its head: the icon, the name,
+/// who made it and the pills, with a rule under them.
+const DETAIL_ICON: u32 = 44;
+const HEAD_H: i32 = 80;
+/// Scrolled this far, the head's name is gone and the top bar takes it.
+const NAME_GONE: i32 = 26;
+/// What a press of Up or Down moves the page by.
+const PAGE_STEP: i32 = 36;
+/// Screenshots shown on the page. The viewer shows all of them.
+const THUMBS: usize = 6;
+const THUMB_GAP: i32 = 6;
+/// Where the facts at the foot of a page put their values.
+const FACT_X: i32 = 84;
+// [fork end]
 
 /// Which apps the list shows. Left and Right step through them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +73,9 @@ pub enum Filter {
     All,
     Updates,
     Installed,
+    /// [fork] The apps the image ships. A view of its own, not a list of
+    /// catalog apps.
+    System,
     Category(String),
 }
 
@@ -60,6 +85,7 @@ impl Filter {
             Filter::All => "All apps",
             Filter::Updates => "Updates",
             Filter::Installed => "Installed",
+            Filter::System => "System",
             // The short name: the top bar drops a context that doesn't fit
             // beside the battery.
             Filter::Category(c) => words::category(c).1,
@@ -90,6 +116,10 @@ enum View {
     Detail(String),
     /// An app's screenshots, full screen, and which one.
     Shots(String, usize),
+    /// [fork] The apps the image ships, and one of them, by its place in
+    /// `system::APPS`.
+    System,
+    SystemApp(usize),
 }
 
 /// What the engine runs or was just asked to run.
@@ -143,7 +173,17 @@ pub struct Store {
     about: Option<About>,
     /// The open app's extras that aren't installed: what installing it adds.
     adds: Vec<String>,
-    scroll: Scroll,
+    // [fork begin] How far an app's page is scrolled, and how far it can
+    // go, which drawing it finds out.
+    page_at: i32,
+    page_max: Cell<i32>,
+    /// The page's screenshots, small, as they arrive.
+    thumbs: Vec<Option<Rc<Image>>>,
+    /// The ones that couldn't be had, so they aren't asked for in a loop.
+    missed: Vec<bool>,
+    sys: Vec<system::State>,
+    sys_list: List,
+    // [fork end]
     shot: Option<Rc<Image>>,
     fetch: Option<Fetch>,
     clean: Option<Clean>,
@@ -200,7 +240,12 @@ impl Store {
             view: View::Browse,
             about: None,
             adds: Vec::new(),
-            scroll: Scroll::new(),
+            page_at: 0,
+            page_max: Cell::new(0),
+            thumbs: Vec::new(),
+            missed: Vec::new(),
+            sys: Vec::new(),
+            sys_list: List::new(),
             shot: None,
             fetch: None,
             clean: None,
@@ -345,6 +390,7 @@ impl Store {
         if !self.installed.is_empty() {
             f.push(Filter::Installed);
         }
+        f.push(Filter::System); // [fork]
         f.push(Filter::All);
         if let Some(c) = &self.catalog {
             f.extend(
@@ -364,6 +410,12 @@ impl Store {
     }
 
     fn open_filter(&mut self, f: Filter) {
+        // [fork]
+        if f == Filter::System {
+            self.sys_list.select(0);
+            self.view = View::System;
+            return;
+        }
         self.filter = f;
         self.list.select(0);
         self.view = View::List;
@@ -397,6 +449,8 @@ impl Store {
                     Filter::All => true,
                     Filter::Updates => self.has_update(a),
                     Filter::Installed => self.installed.contains_key(&a.package),
+                    // [fork] Not a list of catalog apps.
+                    Filter::System => false,
                     Filter::Category(name) => a.category == *name,
                 }
             })
@@ -636,9 +690,12 @@ impl Store {
         self.removing = None;
         self.load_catalog();
         let st = &self.state;
-        let title = |p: &str| {
-            self.app(p)
-                .map_or_else(|| p.to_string(), |a| a.title.clone())
+        // [fork] A system app isn't in the catalog: its name is ours.
+        let title = |p: &str| match system::by_package(p) {
+            Some(a) => a.name.to_string(),
+            None => self
+                .app(p)
+                .map_or_else(|| p.to_string(), |a| a.title.clone()),
         };
         let first = st.packages.first().map(String::as_str).unwrap_or("");
         match (st.outcome, st.op.as_str()) {
@@ -666,13 +723,19 @@ impl Store {
                 } else {
                     &st.failed
                 };
-                let msg = words::outcome(o, op, &title(failed));
+                // [fork] The engine's one word of advice goes through.
+                let msg = if st.detail == "Update Gh0st OS first" {
+                    st.detail.clone()
+                } else {
+                    words::outcome(o, op, &title(failed))
+                };
                 cx.toast_tone(Tone::Critical, &msg);
             }
         }
         if st.op == "refresh" {
             self.refresh_asked = false;
         }
+        self.load_system(cx); // [fork]
         self.grant_installed(cx);
         self.next(cx);
     }
@@ -696,13 +759,90 @@ impl Store {
         self.load_shot(cx);
     }
 
+    // [fork begin] The screenshots come as soon as the page opens, so they
+    // are there when the user looks. One at a time, as before: one curl, no
+    // thread, and nothing at idle once they are in.
+
+    /// A new page: takes what the cache has, then asks for the rest.
+    fn start_shots(&mut self, cx: &mut Cx) {
+        let n = self.about.as_ref().map_or(0, |a| a.shots.len());
+        self.missed = vec![false; n];
+        self.thumbs = (0..n).map(|i| self.thumb(i)).collect();
+        self.pump_shots(cx);
+    }
+
+    /// Screenshot `i` at the page's size, if the page shows it and the cache
+    /// has it.
+    fn thumb(&self, i: usize) -> Option<Rc<Image>> {
+        if i >= THUMBS {
+            return None;
+        }
+        let (sha, _) = self.about.as_ref()?.shots.get(i)?;
+        let t = gh0st_app::gfx::theme::Theme::default();
+        let w = (page_w(&t) - THUMB_GAP) / 2;
+        Image::load_png(&shots::cached(sha)?, w as u32)
+            .ok()
+            .map(Rc::new)
+    }
+
+    /// Fetches the next screenshot that is wanted, the one on the whole
+    /// screen first. Does nothing while one is on its way, off an app's
+    /// page, or when none is wanted.
+    fn pump_shots(&mut self, cx: &mut Cx) {
+        let viewing = match self.view {
+            View::Shots(_, i) => Some(i),
+            View::Detail(_) => None,
+            _ => return,
+        };
+        loop {
+            if self.fetch.is_some() {
+                return;
+            }
+            let Some(about) = &self.about else {
+                return;
+            };
+            let wants = |i: &usize| {
+                about
+                    .shots
+                    .get(*i)
+                    .is_some_and(|s| shots::cached(&s.0).is_none())
+                    && !self.missed.get(*i).copied().unwrap_or(true)
+            };
+            let Some(i) = viewing
+                .filter(wants)
+                .or_else(|| (0..about.shots.len().min(THUMBS)).find(wants))
+            else {
+                return;
+            };
+            let (sha, url) = about.shots[i].clone();
+            if !url.starts_with("https://") {
+                self.missed[i] = true;
+                self.shot_failed |= viewing == Some(i);
+                continue;
+            }
+            let _ = std::fs::create_dir_all(shots::dir());
+            let tmp = shots::dir().join(format!("{sha}.part"));
+            let argv = shots::fetch(&url, &tmp);
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let job = cx.spawn(&argv);
+            self.fetch = Some(Fetch {
+                job,
+                tmp,
+                sha256: sha,
+                hashing: None,
+            });
+        }
+    }
+
+    /// Puts the viewer's screenshot up, from the cache or as soon as it
+    /// comes.
     fn load_shot(&mut self, cx: &mut Cx) {
         let View::Shots(_, i) = self.view else {
             return;
         };
         self.shot = None;
         self.shot_failed = false;
-        let Some((sha, url)) = self.about.as_ref().and_then(|a| a.shots.get(i)).cloned() else {
+        let Some((sha, _)) = self.about.as_ref().and_then(|a| a.shots.get(i)).cloned() else {
             return;
         };
         if let Some(p) = shots::cached(&sha) {
@@ -710,27 +850,13 @@ impl Store {
                 Ok(img) => self.shot = Some(Rc::new(img)),
                 Err(_) => self.shot_failed = true,
             }
-            return;
+        } else if let Some(m) = self.missed.get_mut(i) {
+            // Looking at one that failed behind the page tries it again.
+            *m = false;
         }
-        if self.fetch.is_some() {
-            return;
-        }
-        if !url.starts_with("https://") {
-            self.shot_failed = true;
-            return;
-        }
-        let _ = std::fs::create_dir_all(shots::dir());
-        let tmp = shots::dir().join(format!("{sha}.part"));
-        let argv = shots::fetch(&url, &tmp);
-        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let job = cx.spawn(&argv);
-        self.fetch = Some(Fetch {
-            job,
-            tmp,
-            sha256: sha,
-            hashing: None,
-        });
+        self.pump_shots(cx);
     }
+    // [fork end]
 
     /// The download, then its hash, each a child process.
     fn fetch_event(&mut self, cx: &mut Cx, event: JobEvent) {
@@ -762,20 +888,31 @@ impl Store {
         if !ok {
             let _ = std::fs::remove_file(&f.tmp);
         }
-        let want = match (&self.view, &self.about) {
-            (View::Shots(_, i), Some(a)) => a.shots.get(*i).map(|s| s.0.clone()),
-            _ => None,
-        };
-        if want.as_deref() == Some(&f.sha256) {
+        // [fork begin] It may be for the page, for the viewer, or for a page
+        // the user has left, which only the cache keeps.
+        let at = self
+            .about
+            .as_ref()
+            .and_then(|a| a.shots.iter().position(|s| s.0 == f.sha256));
+        if let Some(i) = at {
             if ok {
-                self.load_shot(cx);
-            } else {
-                self.shot_failed = true;
+                let small = self.thumb(i);
+                if let Some(slot) = self.thumbs.get_mut(i) {
+                    *slot = small;
+                }
+            } else if let Some(m) = self.missed.get_mut(i) {
+                *m = true;
             }
-        } else {
-            // The user flipped on while it came: fetch the one shown now.
-            self.load_shot(cx);
+            if matches!(self.view, View::Shots(_, v) if v == i) {
+                if ok {
+                    self.load_shot(cx);
+                } else {
+                    self.shot_failed = true;
+                }
+            }
         }
+        self.pump_shots(cx);
+        // [fork end]
         cx.redraw();
     }
 
@@ -936,6 +1073,8 @@ impl Store {
                     Filter::All => true,
                     Filter::Updates => self.has_update(a),
                     Filter::Installed => self.installed.contains_key(&a.package),
+                    // [fork] Not a list of catalog apps.
+                    Filter::System => false,
                     Filter::Category(name) => a.category == *name,
                 })
                 .count()
@@ -945,6 +1084,7 @@ impl Store {
             .iter()
             .map(|f| match f {
                 Filter::Updates => words::updates(n_updates),
+                Filter::System => words::apps(system::APPS.len()), // [fork]
                 f => words::apps(count(f)),
             })
             .collect();
@@ -961,6 +1101,8 @@ impl Store {
                         },
                         "Installed",
                     ),
+                    // [fork]
+                    Filter::System => (Visual::System { icon: "cpu" }, "System"),
                     Filter::All => (
                         Visual::System {
                             icon: "layout-grid",
@@ -1019,6 +1161,9 @@ impl Store {
         );
     }
 
+    // [fork begin] An app's page: one document that scrolls under the top
+    // bar. Its head names the app once, large. When that name leaves the
+    // screen, the bar takes it (`context`).
     fn draw_detail(&self, ui: &mut Ui, package: &str) {
         let Some(a) = self.app(package) else {
             return ui.notice("circle-x", None, "Not in the list any more", "", &[]);
@@ -1026,8 +1171,7 @@ impl Store {
         let t = *ui.theme();
         let area = ui.area();
         let x = area.x + t.m.margin + 3;
-        let w = area.w - 2 * (t.m.margin + 3);
-        let top = area.y + 5;
+        let w = page_w(&t);
         let status = if self.has_update(a) {
             Some(("Update", Tone::Info))
         } else if self.installed.contains_key(package) {
@@ -1035,10 +1179,25 @@ impl Store {
         } else {
             None
         };
+        let text = match &self.about {
+            Some(ab) if !ab.description.is_empty() => ab.description.as_str(),
+            _ => a.summary.as_str(),
+        };
+        let text = if self.adds.is_empty() {
+            text.to_string()
+        } else {
+            format!("{text}\n\n{}", words::adds(&self.adds))
+        };
+        let lines = ui.wrap(t.f.small, &text, w);
         let pic = self.pics.get(self.icons.as_ref(), package, DETAIL_ICON);
+        let at = self.page_at.min(self.page_max.get()).max(0);
+        let top = area.y - at;
+        // A scrolled page's text runs under the bars on purpose, and the
+        // canvas clips it, so the design check for that is off here.
+        gh0st_app::gfx::lint::area(None);
         let c = ui.canvas();
-        let b = t.m.badge;
-        let br = Rect::new(x, top, b, b);
+
+        let br = Rect::new(x, top + 5, DETAIL_ICON as i32, DETAIL_ICON as i32);
         let visual = match &pic {
             Some(img) => Visual::Image(img),
             None => Visual::Letter {
@@ -1048,57 +1207,191 @@ impl Store {
         };
         widgets::badge(c, &t, br, &visual, false);
         let tx = br.right() + 9;
-        let mut right = x + w;
-        if let Some((word, tone)) = status {
-            let row = Rect::new(x, top, w, t.f.body_bold.cap() + 6);
-            right = widgets::tag(c, &t, x + w, row, word, tone) - 8;
-        }
-        t.f.body_bold.draw_elided(
-            c,
-            tx,
-            top + t.f.body_bold.cap() + 2,
-            &a.title,
-            right - tx,
-            t.c.fg,
-        );
-        let line = words::line(&a.author, &a.version, a.size);
+        let room = x + w - tx;
+        t.f.title
+            .draw_elided(c, tx, top + 22, &a.title, room, t.c.fg);
+        // "by" says the line is a person, not a second name.
+        let by = if a.author.is_empty() { "" } else { "by " };
+        let end = t.f.small.draw(c, tx, top + 38, by, t.c.muted);
         t.f.small
-            .draw_elided(c, tx, top + b - 3, &line, x + w - tx, t.c.muted);
-        let mut y = br.bottom() + 6;
+            .draw_elided(c, end, top + 38, &a.author, x + w - end, t.c.fg);
+        let version = format!("Version {}", words::line("", &a.version, a.size));
+        t.f.small
+            .draw_elided(c, tx, top + 52, &version, room, t.c.muted);
+
         if self.busy_with(package) {
             let (label, pct) = self.busy_label(a);
-            widgets::progress(c, &t, Rect::new(x, y, w, 24), &label, pct, self.phase);
-            y += 28;
+            let r = Rect::new(x, top + 53, w, 24);
+            widgets::progress(c, &t, r, &label, pct, self.phase);
         } else {
-            // Pills in one row: the risks first. What doesn't fit is in Help.
-            let row = Rect::new(x, y, w, 16);
+            // Pills in one row: the state, then the risks. What doesn't fit
+            // is in Help.
+            let row = Rect::new(x, top + 58, w, 16);
             let mut px = x;
-            let mut any = false;
-            for (word, tone) in words::pills(a.flags) {
+            for (word, tone) in status.into_iter().chain(words::pills(a.flags)) {
                 let pw = widgets::tag_w(&t, word);
                 if px + pw > x + w {
                     break;
                 }
                 widgets::tag(c, &t, px + pw, row, word, tone);
                 px += pw + 5;
-                any = true;
-            }
-            if any {
-                y += 20;
             }
         }
-        ui.space(y - top - 5);
-        let text = match &self.about {
-            Some(ab) if !ab.description.is_empty() => ab.description.as_str(),
-            _ => a.summary.as_str(),
+        c.fill(Rect::new(x, top + HEAD_H - 2, w, 1), t.c.border);
+
+        let lh = t.m.line_h;
+        let mut y = top + HEAD_H + 2;
+        for line in &lines {
+            widgets::text_in(c, t.f.small, Rect::new(x, y, w, lh), line, t.c.fg);
+            y += lh;
+        }
+        let count = self.about.as_ref().map_or(0, |a| a.shots.len());
+        if count > 0 {
+            y += THUMB_GAP;
+            let head = Rect::new(x, y, w, lh);
+            widgets::text_in(c, t.f.small_bold, head, "Screenshots", t.c.muted);
+            y += lh;
+            let tw = (w - THUMB_GAP) / 2;
+            // The shape of the panel, which the screenshots are.
+            let th = tw * t.m.height / t.m.width;
+            let n = count.min(THUMBS);
+            for i in 0..n {
+                let r = Rect::new(
+                    x + (i as i32 % 2) * (tw + THUMB_GAP),
+                    y + (i as i32 / 2) * (th + THUMB_GAP),
+                    tw,
+                    th,
+                );
+                match self.thumbs.get(i).and_then(Option::as_ref) {
+                    Some(img) => c.image(r.x + (r.w - img.w) / 2, r.y + (r.h - img.h) / 2, img),
+                    // Quietly empty until it comes: no bar and no words.
+                    None => {
+                        c.round_rect(r, t.m.radius, t.c.surface);
+                        let s = IconSize::Bar as i32;
+                        let (ix, iy) = r.centre(s, s);
+                        icon::draw(c, "images", IconSize::Bar, ix, iy, t.c.muted);
+                    }
+                }
+                c.stroke_round_rect(r, t.m.radius, t.c.border);
+            }
+            y += (n as i32 + 1) / 2 * (th + THUMB_GAP);
+        }
+        y += THUMB_GAP;
+        let facts = [
+            ("Package", a.package.as_str()),
+            ("Category", a.category.as_str()),
+            ("Licence", a.licence.as_str()),
+        ];
+        for (label, value) in facts.into_iter().filter(|f| !f.1.is_empty()) {
+            let lr = Rect::new(x, y, FACT_X, lh);
+            widgets::text_in(c, t.f.small, lr, label, t.c.muted);
+            let vr = Rect::new(x + FACT_X, y, w - FACT_X, lh);
+            widgets::text_in(c, t.f.small, vr, value, t.c.fg);
+            y += lh;
+        }
+        let total = y + THUMB_GAP - top;
+        self.page_max.set((total - area.h).max(0));
+        let track = Rect::new(x, area.y + 2, w, area.h - 4);
+        let (first, seen) = (at as usize, area.h as usize);
+        widgets::scrollbar(c, &t, track, first, seen, total as usize);
+        gh0st_app::gfx::lint::area(Some(area));
+    }
+
+    // The apps the image ships.
+
+    fn draw_system(&self, ui: &mut Ui) {
+        let items: Vec<AppItem> = system::APPS
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let removable = a.kind() == system::Kind::Removable;
+                let removed = self.sys.get(i).is_some_and(|s| s.version.is_none());
+                let tag = if removable && self.busy_with(a.package) {
+                    ("\u{2026}", Tone::Info)
+                } else if removable && removed {
+                    ("Removed", Tone::Info)
+                } else if a.kind() == system::Kind::Protected {
+                    ("Protected", Tone::Warning)
+                } else {
+                    ("Built in", Tone::Ok)
+                };
+                AppItem {
+                    label: a.name,
+                    note: a.what,
+                    visual: Visual::System { icon: a.icon },
+                    pinned: false,
+                    count: 0,
+                    tag: Some(tag),
+                }
+            })
+            .collect();
+        ui.apps(&self.sys_list, &items);
+    }
+
+    fn draw_system_app(&self, ui: &mut Ui, i: usize) {
+        let Some(a) = system::APPS.get(i) else {
+            return;
         };
-        if self.adds.is_empty() {
-            ui.scroll_text(&self.scroll, text);
+        let t = *ui.theme();
+        let area = ui.area();
+        let x = area.x + t.m.margin + 3;
+        let w = page_w(&t);
+        let state = self.sys.get(i).cloned().unwrap_or_default();
+        let lines = ui.wrap(t.f.small, a.about, w);
+        let c = ui.canvas();
+        let br = Rect::new(x, area.y + 5, DETAIL_ICON as i32, DETAIL_ICON as i32);
+        widgets::badge(c, &t, br, &Visual::System { icon: a.icon }, false);
+        let tx = br.right() + 9;
+        let room = x + w - tx;
+        t.f.title
+            .draw_elided(c, tx, area.y + 22, a.name, room, t.c.fg);
+        t.f.small
+            .draw_elided(c, tx, area.y + 38, a.what, room, t.c.muted);
+        if let Some(v) = &state.version {
+            // The part before the build's date and commit.
+            let short = v.split('+').next().unwrap_or(v);
+            let line = format!("Version {short}");
+            t.f.small
+                .draw_elided(c, tx, area.y + 52, &line, room, t.c.muted);
+        }
+        let removable = a.kind() == system::Kind::Removable;
+        if removable && self.busy_with(a.package) {
+            let r = Rect::new(x, area.y + 53, w, 24);
+            let label = if self.removing.as_deref() == Some(a.package) {
+                "Removing"
+            } else {
+                "Installing"
+            };
+            let pct = self.progress.as_ref().and_then(|p| p.percent);
+            widgets::progress(c, &t, r, label, pct, self.phase);
         } else {
-            let text = format!("{text}\n\n{}", words::adds(&self.adds));
-            ui.scroll_text(&self.scroll, &text);
+            let first = if a.kind() == system::Kind::Protected {
+                ("Protected", Tone::Warning)
+            } else {
+                ("Built in", Tone::Ok)
+            };
+            let second = if removable && state.version.is_none() {
+                Some(("Removed", Tone::Info))
+            } else if state.hidden {
+                Some(("Hidden", Tone::Info))
+            } else {
+                None
+            };
+            let row = Rect::new(x, area.y + 58, w, 16);
+            let mut px = x;
+            for (word, tone) in std::iter::once(first).chain(second) {
+                let pw = widgets::tag_w(&t, word);
+                widgets::tag(c, &t, px + pw, row, word, tone);
+                px += pw + 5;
+            }
+        }
+        c.fill(Rect::new(x, area.y + HEAD_H - 2, w, 1), t.c.border);
+        for (k, line) in lines.iter().take(2).enumerate() {
+            let r = Rect::new(x, area.y + HEAD_H + 4 + k as i32 * 20, w, 20);
+            widgets::text_in(c, t.f.small, r, line, t.c.fg);
         }
     }
+    // [fork end]
 
     fn busy_label(&self, a: &App) -> (String, Option<u8>) {
         let Some(p) = self.progress.as_ref().filter(|p| p.item == a.package) else {
@@ -1156,7 +1449,12 @@ impl Page for Store {
             View::Browse => None,
             View::List if !self.search.active() => Some(self.filter.name()),
             View::List => None,
+            // [fork] The bar names the app once the page's own head has left
+            // the screen: never both at once.
+            View::Detail(_) if self.page_at.min(self.page_max.get()) < NAME_GONE => Some(""),
             View::Detail(p) | View::Shots(p, _) => self.app(p).map(|a| a.title.as_str()),
+            View::System => Some("System"),
+            View::SystemApp(i) => system::APPS.get(*i).map(|a| a.name),
         }
     }
 
@@ -1177,6 +1475,7 @@ impl Page for Store {
         };
         self.load_catalog();
         self.load_engine();
+        self.load_system(cx); // [fork]
         if let Some(w) = watch_dirs() {
             let id = cx.watch(w.fd());
             self.watch = Some((w, id));
@@ -1194,6 +1493,7 @@ impl Page for Store {
     fn resume(&mut self, cx: &mut Cx) {
         self.load_catalog();
         self.load_engine();
+        self.load_system(cx); // [fork]
         self.sync_segment(cx);
     }
 
@@ -1201,6 +1501,7 @@ impl Page for Store {
         if front {
             // Apps may have come or gone from the terminal meanwhile.
             self.load_catalog();
+            self.load_system(cx); // [fork]
         }
         self.sync_segment(cx);
     }
@@ -1260,6 +1561,13 @@ impl Page for Store {
             }
             return;
         }
+        // [fork]
+        if id == ASK_SYSTEM_REMOVE {
+            if answer != Answer::No {
+                self.system_remove(cx);
+            }
+            return;
+        }
         if id == ASK_ROOT {
             self.root_answered(cx, answer != Answer::No);
             return;
@@ -1286,9 +1594,20 @@ impl Page for Store {
             }
             View::Detail(_) => {
                 self.about = None;
+                self.thumbs.clear(); // [fork]
                 self.sync_segment(cx);
                 false
             }
+            // [fork begin]
+            View::System => {
+                self.view = View::Browse;
+                false
+            }
+            View::SystemApp(_) => {
+                self.view = View::System;
+                false
+            }
+            // [fork end]
             View::List => {
                 if !self.search.cancel() {
                     self.view = View::Browse;
@@ -1319,6 +1638,13 @@ impl Page for Store {
                 .into_iter()
                 .fold(Bars::top(), |b, (n, chip, _)| b.chip(n, chip)),
             View::Shots(..) => Bars::none(),
+            // [fork begin]
+            View::System => Bars::top().chip(6, Chip::new("search", "Find")),
+            View::SystemApp(i) => self
+                .system_chips(*i)
+                .into_iter()
+                .fold(Bars::top(), |b, (n, chip, _)| b.chip(n, chip)),
+            // [fork end]
         }
     }
 
@@ -1335,11 +1661,24 @@ impl Page for Store {
                     (Key::Enter, _) | (_, Some(DetailDo::Main)) => self.main_action(cx, &p),
                     (_, Some(DetailDo::Shots)) => self.open_shots(cx, p),
                     (_, Some(DetailDo::Delete)) => self.remove(cx, &p),
-                    (k, _) => {
-                        self.scroll.key(k);
-                    }
+                    // [fork begin] The page scrolls as one.
+                    (Key::Up, _) => self.scroll_page(-PAGE_STEP),
+                    (Key::Down, _) => self.scroll_page(PAGE_STEP),
+                    // [fork end]
+                    _ => {}
                 }
             }
+            // [fork begin]
+            View::System => match key {
+                Key::Soft(6) => self.find(),
+                k => {
+                    if let Some(Action::Open(i)) = self.sys_list.key(k) {
+                        self.view = View::SystemApp(i);
+                    }
+                }
+            },
+            View::SystemApp(i) => self.system_key(i, key, cx),
+            // [fork end]
             View::Shots(p, i) => {
                 let n = self.about.as_ref().map_or(0, |a| a.shots.len());
                 let to = match key {
@@ -1356,7 +1695,7 @@ impl Page for Store {
     }
 
     fn commands(&self, c: &mut Commands) {
-        let list = matches!(self.view, View::List | View::Browse);
+        let list = matches!(self.view, View::List | View::Browse | View::System);
         let n = self.updates().len();
         c.group("Store");
         c.add(
@@ -1432,6 +1771,9 @@ impl Page for Store {
             View::List => self.draw_list(ui),
             View::Detail(p) => self.draw_detail(ui, p),
             View::Shots(_, i) => self.draw_shot(ui, *i),
+            // [fork]
+            View::System => self.draw_system(ui),
+            View::SystemApp(i) => self.draw_system_app(ui, *i),
         }
     }
 }
@@ -1444,6 +1786,143 @@ enum DetailDo {
     Main,
     Delete,
 }
+
+// [fork begin] The System view's actions.
+
+/// What a system app's chip does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SystemDo {
+    /// Hide, or show again.
+    Hide,
+    Install,
+    Open,
+    Delete,
+}
+
+/// The width of a page's text: between its margins, left of the scrollbar.
+fn page_w(t: &gh0st_app::gfx::theme::Theme) -> i32 {
+    t.m.width - 2 * (t.m.margin + 3) - t.m.scrollbar_w
+}
+
+impl Store {
+    fn scroll_page(&mut self, by: i32) {
+        let max = self.page_max.get();
+        self.page_at = (self.page_at.min(max) + by).clamp(0, max);
+    }
+
+    /// What dpkg has, and what home hides. Read at start, when the app
+    /// comes back, and when a run ends, never per frame.
+    fn load_system(&mut self, cx: &mut Cx) {
+        let versions = system::versions();
+        self.sys = system::APPS
+            .iter()
+            .zip(versions)
+            .map(|(a, version)| system::State {
+                version,
+                // The key Settings > Apps writes, which home reads.
+                hidden: cx.settings().get_int(&stock_key(&a.file())) == Some(0),
+            })
+            .collect();
+    }
+
+    /// Hide on 4, Reinstall on 5, Open on 6, Delete on 7. Only what the app
+    /// allows shows.
+    fn system_chips(&self, i: usize) -> Vec<(u8, Chip, SystemDo)> {
+        let Some(a) = system::APPS.get(i) else {
+            return Vec::new();
+        };
+        let state = self.sys.get(i).cloned().unwrap_or_default();
+        let kind = a.kind();
+        let removable = kind == system::Kind::Removable;
+        if removable && self.busy_with(a.package) {
+            let wait = Chip::new("download", "Wait").busy(true);
+            return vec![(6, wait, SystemDo::Open)];
+        }
+        if removable && state.version.is_none() {
+            let install = Chip::new("download", "Install").main();
+            return vec![(6, install, SystemDo::Install)];
+        }
+        let mut chips = Vec::new();
+        if kind != system::Kind::Protected {
+            let word = if state.hidden { "Show" } else { "Hide" };
+            chips.push((4, Chip::new("eye-off", word).caution(), SystemDo::Hide));
+        }
+        if removable {
+            let again = Chip::new("refresh-cw", "Reinstall").disabled(self.engine_busy());
+            chips.push((5, again, SystemDo::Install));
+        }
+        chips.push((6, Chip::new("square", "Open").main(), SystemDo::Open));
+        if removable {
+            let delete = Chip::new("trash-2", "Delete").hold();
+            chips.push((7, delete, SystemDo::Delete));
+        }
+        chips
+    }
+
+    fn system_key(&mut self, i: usize, key: Key, cx: &mut Cx) {
+        let Some(a) = system::APPS.get(i) else {
+            return;
+        };
+        let chips = self.system_chips(i);
+        let find = |n: u8| chips.iter().find(|c| c.0 == n).map(|c| c.2);
+        let act = match key {
+            Key::Soft(n) => find(n),
+            // Enter does what the main chip says.
+            Key::Enter => find(6),
+            _ => None,
+        };
+        match act {
+            Some(SystemDo::Open) => cx.open(a.stem),
+            Some(SystemDo::Hide) => {
+                let hidden = self.sys.get(i).is_some_and(|s| s.hidden);
+                // 1 shows it, 0 hides it, as Settings > Apps writes it.
+                cx.settings()
+                    .set_int(&stock_key(&a.file()), i64::from(hidden));
+                self.load_system(cx);
+                let said = if hidden {
+                    "Back on home"
+                } else {
+                    "Hidden from home"
+                };
+                cx.toast_tone(Tone::Ok, said);
+            }
+            Some(SystemDo::Install) => {
+                self.system_run(cx, SYSTEM_INSTALL, "store-system-install", a.package);
+            }
+            Some(SystemDo::Delete) => {
+                let title = format!("Remove {}?", a.name);
+                let question = Dialog::confirm(&title, a.keeps).yes("remove");
+                cx.ask(ASK_SYSTEM_REMOVE, question);
+            }
+            None => {}
+        }
+    }
+
+    /// The removal question was answered yes, on the page that asked.
+    fn system_remove(&mut self, cx: &mut Cx) {
+        let View::SystemApp(i) = self.view else {
+            return;
+        };
+        let Some(a) = system::APPS.get(i) else {
+            return;
+        };
+        if a.kind() != system::Kind::Removable || self.engine_busy() {
+            return;
+        }
+        self.removing = Some(a.package.to_string());
+        self.system_run(cx, SYSTEM_REMOVE, "store-system-remove", a.package);
+    }
+
+    fn system_run(&mut self, cx: &mut Cx, tag: u32, verb: &str, package: &str) {
+        if self.engine_busy() {
+            cx.toast("Wait for the install to finish");
+            return;
+        }
+        self.starting_for(Work::Apps(vec![package.to_string()]));
+        self.helper.run(cx, tag, &[verb, package]);
+    }
+}
+// [fork end]
 
 impl Store {
     /// Shots, the main action, Delete: one chip on 6, two on 5 and 7, three
@@ -1563,8 +2042,11 @@ impl Store {
             a
         });
         self.adds = self.adds_for(&p);
-        self.scroll.reset();
         self.view = View::Detail(p);
+        // [fork] From its top, and its screenshots start coming.
+        self.page_at = 0;
+        self.page_max.set(0);
+        self.start_shots(cx);
         self.sync_segment(cx);
     }
 }

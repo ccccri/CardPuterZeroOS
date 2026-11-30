@@ -219,9 +219,19 @@ fn catalog() -> Catalog {
     }
 }
 
+/// [fork] The packages the image ships, for the System views.
+const IMAGE: &[(&str, &str)] = &[
+    ("gh0st", "0.5.2+20261129201427.8b946e4"),
+    ("gh0st-term", "0.5.2+20261129201427.8b946e4"),
+    ("gh0st-camera", "0.5.2+20261129201427.8b946e4"),
+    ("gh0st-media", "0.5.2+20261129201427.8b946e4"),
+    ("m5cardputerzero-recorder", "0.1.8"),
+];
+
 fn status() -> String {
     INSTALLED
         .iter()
+        .chain(IMAGE)
         .map(|(p, v)| format!("Package: {p}\nStatus: install ok installed\nVersion: {v}\n\n"))
         .collect()
 }
@@ -331,19 +341,19 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             name: "08-detail-new",
             fixture: c,
             progress: None,
-            keys: "c\nc\nenter\nwait\nx\nenter",
+            keys: "c\nc\nc\nenter\nwait\nx\nenter",
         },
         Scene {
             name: "09-confirm",
             fixture: c,
             progress: None,
-            keys: "c\nc\nenter\nwait\nx\nenter\nwait\nenter",
+            keys: "c\nc\nc\nenter\nwait\nx\nenter\nwait\nenter",
         },
         Scene {
             name: "18-root-question",
             fixture: c,
             progress: None,
-            keys: "c\nc\nenter\nwait\nx\nenter\nwait\nenter\nwait\nenter",
+            keys: "c\nc\nc\nenter\nwait\nx\nenter\nwait\nenter\nwait\nenter",
         },
         Scene {
             name: "10-installing",
@@ -387,6 +397,38 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             progress: None,
             keys: "",
         },
+        // [fork begin] The app's page scrolled, and the System views.
+        Scene {
+            name: "19-detail-scrolled",
+            fixture: c,
+            progress: None,
+            keys: "enter\nwait\nenter\nwait\nx\nwait\nx\nwait\nx\nwait\nx",
+        },
+        Scene {
+            name: "20-detail-foot",
+            fixture: c,
+            progress: None,
+            keys: "enter\nwait\nenter\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx",
+        },
+        Scene {
+            name: "21-system",
+            fixture: c,
+            progress: None,
+            keys: "c\nc\nenter",
+        },
+        Scene {
+            name: "22-system-removable",
+            fixture: c,
+            progress: None,
+            keys: "c\nc\nenter\nwait\nx\nwait\nenter",
+        },
+        Scene {
+            name: "23-system-terminal",
+            fixture: c,
+            progress: None,
+            keys: "c\nc\nenter\nwait\nenter",
+        },
+        // [fork end]
         Scene {
             name: "17-help",
             fixture: c,
@@ -456,14 +498,31 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// [fork] A 320x170 picture of bars, standing for an app's own screenshot.
+fn stand_in(to: &Path) -> bool {
+    use gh0st_app::gfx::{Canvas, Rect, snapshot};
+    let t = gh0st_app::gfx::theme::Theme::default();
+    let mut c = Canvas::new(t.m.width, t.m.height);
+    c.fill(c.bounds(), t.c.surface);
+    for i in 0..16 {
+        let h = 20 + (i * 37) % 100;
+        c.fill(Rect::new(12 + i * 19, 150 - h, 12, h), t.c.accent);
+    }
+    c.fill(Rect::new(12, 12, 130, 10), t.c.fg);
+    snapshot::write_png(&c, to, 1).is_ok()
+}
+
 /// The catalog, its about file, the icon pack from the art folder, and the
 /// first screenshot of AcidZero in the cache as a fetched one would be.
 fn write_catalog(state: &Path, art: Option<&Path>, cache: &Path) {
     let mut c = catalog();
     let mut about = String::new();
+    // [fork] Without art, a drawn stand-in, so the page's thumbnails show.
+    let drawn = cache.join("stand-in.png");
     let shot = art
         .map(|a| a.join("acidzero.shot0.png"))
-        .filter(|p| p.is_file());
+        .filter(|p| p.is_file())
+        .or_else(|| stand_in(&drawn).then_some(drawn));
     let shot_sha = shot
         .as_deref()
         .and_then(gh0st_core::store::file_sha256)

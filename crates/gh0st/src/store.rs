@@ -75,8 +75,9 @@ fn run_job(req: Request) -> i32 {
     let mut st = State::load();
     st.op = match &req.job {
         Job::Refresh => "refresh",
-        Job::Remove(_) => "remove",
-        Job::Install(_) | Job::Upgrade => "install",
+        // [fork] A system app's run reads as any remove or install.
+        Job::Remove(_) | Job::SystemRemove(_) => "remove",
+        Job::Install(_) | Job::Upgrade | Job::SystemInstall(_) => "install",
     }
     .into();
     st.packages = match &req.job {
@@ -84,7 +85,7 @@ fn run_job(req: Request) -> i32 {
             .iter()
             .map(|p| store::split_seen(p).0.to_string())
             .collect(),
-        Job::Remove(p) => vec![p.clone()],
+        Job::Remove(p) | Job::SystemRemove(p) | Job::SystemInstall(p) => vec![p.clone()],
         _ => Vec::new(),
     };
     st.failed.clear();
@@ -103,6 +104,9 @@ fn run_job(req: Request) -> i32 {
         Job::Install(pkgs) => install_job(&mut st, &pkgs, req.mirror),
         Job::Upgrade => upgrade(&mut st, req.mirror),
         Job::Remove(p) => remove(&p),
+        // [fork]
+        Job::SystemRemove(p) => system_remove(&p),
+        Job::SystemInstall(p) => system_install(&p),
     };
     let code = finish(&mut st, r);
     drop(lock);
@@ -747,6 +751,76 @@ fn lists_age() -> u64 {
         .and_then(|t| t.elapsed().ok())
         .map_or(u64::MAX, |d| d.as_secs())
 }
+
+// [fork begin] The system apps (docs/store.md, System apps). The same care
+// as a catalog app: apt simulates first, and a run that would take anything
+// else with it, or change a Gh0st OS package, doesn't happen.
+
+/// The helper checked the name already. The engine checks again: it is the
+/// one running apt as root.
+fn system_package(pkg: &str) -> Result<(), Failure> {
+    if store::is_system_package(pkg) {
+        return Ok(());
+    }
+    Err((Outcome::Failed, format!("{pkg} isn't a system app")))
+}
+
+fn system_remove(pkg: &str) -> Result<(), Failure> {
+    system_package(pkg)?;
+    let sim =
+        update::run(&["apt-get", "-s", "-q", "remove", pkg]).map_err(|e| (Outcome::Failed, e))?;
+    if let Some(other) = removes(&sim).into_iter().find(|n| n != pkg) {
+        return Err((Outcome::Failed, format!("It would remove {other} too")));
+    }
+    apt_one(pkg, &["remove", "-y", "-q"])
+}
+
+/// `--reinstall` also installs a package that is gone, so one verb serves
+/// Install and Reinstall. It comes from the Gh0st OS source the device
+/// already has, signed as every update is.
+fn system_install(pkg: &str) -> Result<(), Failure> {
+    system_package(pkg)?;
+    if lists_age() > LISTS_FRESH_SECS {
+        let mut rep = Reporter::at(store::progress_path(), false);
+        refresh_lists(&mut rep)?;
+    }
+    let sim = update::run(&[
+        "apt-get",
+        "-s",
+        "-q",
+        "install",
+        "--reinstall",
+        "--no-remove",
+        pkg,
+    ])
+    .map_err(|e| (Outcome::Failed, e))?;
+    if !removes(&sim).is_empty() || upgrades_ours_but(&sim, pkg) {
+        return Err((Outcome::Failed, "Update Gh0st OS first".into()));
+    }
+    apt_one(pkg, &["install", "--reinstall", "--no-remove", "-y", "-q"])
+}
+
+/// [`upgrades_ours`], not counting `pkg` itself, which this run is about.
+fn upgrades_ours_but(sim: &str, pkg: &str) -> bool {
+    let own = format!("Inst {pkg} ");
+    let rest: Vec<&str> = sim.lines().filter(|l| !l.starts_with(&own)).collect();
+    upgrades_ours(&rest.join("\n"))
+}
+
+/// One apt run on `pkg`, with its progress for the app.
+fn apt_one(pkg: &str, verb: &[&str]) -> Result<(), Failure> {
+    let mut rep = Reporter::at(store::progress_path(), true);
+    rep.keep_item = true;
+    rep.phase(Phase::Install, pkg);
+    let mut argv = verb.to_vec();
+    argv.extend(["-o", "APT::Status-Fd=3", "-o", "DPkg::Lock::Timeout=120", pkg]);
+    let (code, out) = update::apt("apt-get", &argv, &mut rep, until_dpkg());
+    if code != Some(0) {
+        return Err(apt_failure(&out));
+    }
+    Ok(())
+}
+// [fork end]
 
 /// The packages a simulation would remove.
 fn removes(sim: &str) -> Vec<String> {

@@ -38,6 +38,8 @@
 //!     gh0st-helper store-refresh
 //!     gh0st-helper store-install [--mirror auto|github|china] PKG[=VER]...   password
 //!     gh0st-helper store-remove PKG              password
+//!     gh0st-helper store-system-remove PKG       password, [fork]
+//!     gh0st-helper store-system-install PKG      password, [fork]
 //!     gh0st-helper store-upgrade [--mirror auto|github|china]          password
 //!     gh0st-helper user-create NAME              setup only, the new password
 //!     gh0st-helper setup-finish                  setup only
@@ -159,6 +161,9 @@ pub enum Verb {
     StoreInstall(Mirror, Vec<String>),
     StoreRemove(String),
     StoreUpgrade(Mirror),
+    /// [fork] A system app of `store::SYSTEM_PACKAGES` goes, or comes back.
+    StoreSystemRemove(String),
+    StoreSystemInstall(String),
     /// The shell's trampoline for a granted app, into its root cgroup.
     RootPlace(String, u32),
     /// Root without a password for an app, or not.
@@ -195,6 +200,9 @@ impl Verb {
             | Verb::StoreInstall(..)
             | Verb::StoreRemove(_)
             | Verb::StoreUpgrade(_)
+            // [fork] They run apt as root: the password, as for any app.
+            | Verb::StoreSystemRemove(_)
+            | Verb::StoreSystemInstall(_)
             | Verb::FilesWorker
             | Verb::VerifyPassword => true,
             // The hotspot carries the trust NetworkManager's polkit grant
@@ -287,6 +295,14 @@ pub fn parse(args: &[String]) -> Option<Verb> {
         ["apt-clean"] => Verb::AptClean,
         ["store-refresh"] => Verb::StoreRefresh,
         ["store-remove", p] if store::is_package(p) => Verb::StoreRemove(p.to_string()),
+        // [fork begin] Only the names on the fixed list parse at all.
+        ["store-system-remove", p] if store::is_system_package(p) => {
+            Verb::StoreSystemRemove(p.to_string())
+        }
+        ["store-system-install", p] if store::is_system_package(p) => {
+            Verb::StoreSystemInstall(p.to_string())
+        }
+        // [fork end]
         ["store-upgrade"] => Verb::StoreUpgrade(Mirror::Auto),
         ["store-upgrade", "--mirror", m] => Verb::StoreUpgrade(Mirror::parse(m)?),
         ["store-install", "--mirror", m, rest @ ..] => {
@@ -1220,6 +1236,9 @@ fn act(v: Verb) -> Result<(), String> {
             store_job(Job::Remove(p), Mirror::Auto)
         }
         Verb::StoreUpgrade(m) => store_job(Job::Upgrade, m),
+        // [fork]
+        Verb::StoreSystemRemove(p) => store_job(Job::SystemRemove(p), Mirror::Auto),
+        Verb::StoreSystemInstall(p) => store_job(Job::SystemInstall(p), Mirror::Auto),
     }
 }
 
@@ -1303,6 +1322,7 @@ pub fn main(args: &[String]) -> i32 {
              update-stop | update-auto on|off | update-channel stable|edge | apt-clean | \
              store-refresh | store-install [--mirror auto|github|china] PKG... | \
              store-remove PKG | store-upgrade [--mirror auto|github|china] | \
+             store-system-remove PKG | store-system-install PKG | \
              user-create NAME | setup-finish | files-worker"
         );
         return 2;
@@ -1371,6 +1391,18 @@ mod tests {
         assert_eq!(parse(&args("usb-hid")), None);
         assert_eq!(parse(&args("usb-hid hold now")), None);
     }
+
+    // [fork begin]
+    #[test]
+    fn system_apps_take_only_the_fixed_list() {
+        for verb in ["store-system-remove", "store-system-install"] {
+            assert!(parse(&args(&format!("{verb} gh0st-camera"))).is_some_and(|v| v.gated()));
+            for no in ["gh0st", "gh0st-term", "gh0st-base", "sudo", "acidzero", "-y"] {
+                assert_eq!(parse(&args(&format!("{verb} {no}"))), None, "{verb} {no}");
+            }
+        }
+    }
+    // [fork end]
 
     #[test]
     fn store_verbs_take_package_names_only() {
