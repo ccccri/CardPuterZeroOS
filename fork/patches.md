@@ -69,6 +69,10 @@ Nothing is changed or published by a failure.
 | "changes nothing" | upstream has the change | take the topic out of `topics.list` |
 | Format, Clippy, Test, Device build | the patch applies but no longer fits | fix it on the topic branch |
 
+**One test is known to fail now and then**
+([found along the way](notes/found-along-the-way.md#a-lock-screen-test-can-fail-on-a-slow-runner)).
+If only that one is red, run the failed job again before looking further.
+
 A topic is fixed on its own branch, never by editing a patch file. If two
 topics clash with each other, the one later in the list takes the fix.
 
