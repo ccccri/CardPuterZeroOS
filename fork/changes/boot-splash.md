@@ -4,9 +4,9 @@
 - **Every changed line:** [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash)
 - **Based on:** upstream `dev` at `a633047`
 - **State:** built, upstream's checks pass in CI. The firmware's file is the
-  same bytes as Raspberry Pi's own assembler makes. **Booted once on one
-  device: the firmware showed the picture, then the panel went dark.** A
-  mend for that is in, and has not been booted
+  same bytes as Raspberry Pi's own assembler makes. **Booted on one device:
+  the whole sequence shows, from the firmware to the lock screen**, with one
+  glitch at the handover. A fix for it is in, and has not been booted
 
 ## Why
 
@@ -115,12 +115,41 @@ not (`docs/boot-splash.md`, "A panel that stays dark"). It writes what it saw
 to `/run/gh0st-splash/report`. This covers the symptom, not the cause. The
 cause would be worth finding in the panel driver.
 
+## The boots with the mend, filmed
+
+2026-11-30, build `e5be5bc`, two boots filmed at 30 frames a second.
+
+- **The picture shows about 2 s after the power switch.** Before, the panel
+  was a blank blue field for about 13 s.
+- **The mend works at boot:** the report of the second read `the boot screen
+  is up` at 7.16 s, `the panel did not answer: reset` at 7.47 s, `handing
+  over` at 10.87 s, one reset.
+- **A glitch in both:** for about 0.1 s a copy of the picture turned a
+  quarter drew over the firmware's. Then about 0.6 s blank, in which the
+  panel stayed dark until the reset, then the picture and its line.
+
+| Second video | On the glass |
+|---|---|
+| to 12.74 s | the firmware's picture |
+| 12.77 to 12.84 s | **the turned copy over it** |
+| 12.88 to 13.45 s | blank |
+| from 13.48 s | the picture, and the line |
+
+The turned copy is the driver's first send, made before its set up, landing
+in the panel with the firmware file's MADCTL 0xA0 where the driver writes
+for 0x90. That also puts its address window outside the panel's memory,
+which is the likely reason the panel then stayed dark, and why it never
+happened when tried again on a running device. The file now ends with MADCTL
+0x90, the value read from the driver on the device. **To confirm on a boot:**
+no turned copy, no `did not answer` in the report, and a shorter blank. A
+short one is still expected, as the driver resets the panel.
+
 ## Not checked
 
-1. **That the mend works at boot**, and how long the glass stays dark before
-   it. The reset that worked was sent long after boot.
+1. **That the file's new ending removes the glitch and the dark panel.**
 2. What the file adds to the firmware's part of the boot.
-3. How soon after power on the picture shows.
+3. Removing the blank left over would be a change in the panel driver: not
+   to reset a panel the firmware has lit.
 4. The image build, first-boot setup, another and a light palette.
 
 ## The earlier form, on the device

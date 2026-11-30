@@ -31,9 +31,13 @@ follows the network over netlink and needs none to draw.
 | **the shell** | **12.31 s** | **10.47 s** |
 | `network.target` | 11.01 s | 10.97 s |
 
-About 1.8 s, and the network came when it did before. One boot each, and the
-boot screen changed between them too. SSH worked after. The shutdown side was
-not looked at.
+About 1.8 s, and the network came when it did before. SSH worked after. The
+shutdown side was not looked at.
+
+Two more boots with it gave the shell at 10.47 and 10.45 s. As foreseen, the
+top bar can show Wi-Fi struck through for a moment on the first screen, until
+NetworkManager has joined. Seen on video by the user, who does not count it a
+fault. Wi-Fi was connected and no unit had failed.
 
 What it costs: the top bar may show the network a moment later; an app opened
 at once may not find it; and the same ordering served shutdown, so an SSH

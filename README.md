@@ -23,7 +23,7 @@ assistant (Claude), and judged on a real CardputerZero.
 | **Store: screenshots** | They load quietly as the page opens | [store](fork/changes/store.md#2-screenshots-come-ahead) |
 | **Store: system apps** | A System section: what each app does, hide it, and remove or reinstall the few that can safely go | [store](fork/changes/store.md#3-system-apps) |
 
-| **Boot screen** | "M5Stack \| Gh0st OS" from the firmware, a running line while Linux starts, then the mark opens onto the lock screen. The firmware part was seen on a device. A dark screen found after it has a fix not yet tried | [boot-splash](fork/changes/boot-splash.md) |
+| **Boot screen** | "M5Stack \| Gh0st OS" from the firmware, a running line while Linux starts, then the mark opens onto the lock screen. Seen on a device, picture about 2 s after power on. A small glitch at the handover has a fix not yet tried | [boot-splash](fork/changes/boot-splash.md) |
 
 **How far each is tested** is on its page. In short: CI passes, and the top
 bar, the popup and the Store's pages have been seen running on one device.
