@@ -178,6 +178,10 @@ an animation from some seconds into the kernel's boot.
 
 A goes with the M5Stack splash and B with the diamonds. C goes with either.
 
+**Chosen on 2026-11-30: B**, so the splash is the four diamonds, in the
+theme's accent, one step every 450 ms. The choice was made on the drawn
+concepts. Nothing of it is built or timed on a device.
+
 Every frame of A and B changes most of the screen. A full frame takes about
 17.4 ms on this SPI bus (`hardware-facts.md`), so 30 frames a second is
 reachable, with little to spare for B. C moves a flat picture and is the
