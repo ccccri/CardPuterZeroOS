@@ -45,19 +45,36 @@ So `fb_load` waits about 3.4 s for the panel, and **the logo is on screen for
 a little over 2 s** before the shell draws. `hardware-facts.md` records an
 older first boot with the panel at 8.5 s and the logo at 9.0 s.
 
-### Why the panel is late: not known yet
+### Why the panel is late: the kernel log
 
-`panel-mipi-dbi-m`, `m5ioe1` and `pwm_bl_m5stack` are modules outside the
-kernel. The panel's reset and backlight hang off the M5IOE1 expander on I2C,
-so the panel probably waits for I2C, then the expander, then the backlight.
-It may also wait for `vc4`. **This is a guess.** The kernel log has the
-answer and reading it needs root:
+`dmesg` of the same device, a later boot (these are the kernel's own
+seconds):
 
-```sh
-sudo dmesg | grep -iE 'panel|mipi|st7789|m5ioe|backlight|deferred|drm'
-```
+| At | What |
+|---|---|
+| 4.62 to 4.86 s | systemd loads the `drm` module |
+| 5.87 s | `fb_load` starts and waits |
+| **7.22 s** | `m5ioe1-gpio ... probe()`: the I2C expander's driver begins |
+| 7.48 to 7.57 s | `vc4` binds |
+| **7.95 to 8.01 s** | the expander answers and is ready, 0.73 s after its probe began |
+| 8.49 s | `pwm-backlight` |
+| **8.50 s** | the panel probes, and `fb0` exists |
+| 8.92 s | `fb_load` has drawn |
 
-Run that before choosing how to start earlier.
+The panel follows the backlight at once, and the backlight needs the
+expander. So the panel waits for two things:
+
+1. **The expander's driver starts late**, at 7.2 s, among the modules udev
+   loads. The log doesn't say what it was waiting for before that.
+2. **Its probe takes about 0.8 s** by itself, most of it before its first
+   answer, which looks like a reset and a settle time in the driver.
+
+Loading `i2c-bcm2835`, `m5ioe1`, `pwm_bl_m5stack`, `spi-bcm2835` and
+`panel-mipi-dbi-m` by name at `systemd-modules-load`, which ends near 4.9 s
+in the unit times above, could bring the panel up around **6 s** in place of
+8.5. **That is an estimate from two different boots. It has not been tried.**
+With the shell at 11.4 s it would give the animation about five seconds in
+place of three.
 
 ## The design
 
@@ -138,7 +155,8 @@ In order of cost. Each needs measuring.
    `panel-mipi-dbi-m`. It could move the panel from about 9 s toward 5 s.
    Cheap and easy to undo. It helps only if the wait is for modules to load
    and not for the hardware.
-2. **Find what defers the probe** from the kernel log and remove that wait.
+2. **Shorten the expander's own probe** (about 0.8 s), if its waits are
+   longer than the chip needs. That is a change to M5's driver.
 3. **An initramfs with the panel's modules.** Gh0st OS has none on purpose.
    It adds boot time of its own.
 4. **Build the drivers into the kernel.** Our own kernel is a large cost for
@@ -167,7 +185,7 @@ cheapest to get right. The lock screen already slides this way on unlock.
 
 ## Order of work
 
-1. Read the kernel log on the device, and time the panel.
+1. Try the early module list, and time the panel before and after.
 2. `gh0st splash` with a still frame, then the handover, then the animation.
 3. The chosen exit in the shell.
 4. Starting earlier, with before and after numbers.

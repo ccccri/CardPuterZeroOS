@@ -4,7 +4,8 @@
 - **Every changed line:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar
 - **Based on:** upstream `dev` at `a633047` (merged in; first written on `dbfb47f`)
 - **Touches:** `crates/gh0st-ui` and `docs/design.md`. Nothing else
-- **State:** built and tested in CI. Not yet run on a device
+- **State:** built and tested in CI. Run on one device, 0.5.2 with the three
+  topics: the user judged the battery and the Wi-Fi very good
 
 ![The bar](../img/bar-normal.png)
 ![Home with the new bar](../img/home-new-bar.png)
@@ -106,7 +107,7 @@ so Phantom is one of the cases.
 
 ## Not checked
 
-- Not run on a device. The pictures were viewed on the device's screen.
+- On the device it was judged by eye, in the user's own settings only.
 - Not measured: memory and speed. The change draws a few hundred single
   pixel fills more per bar redraw.
 - Looked at in two palettes (Mint, Paper) and Phantom. The other palettes are

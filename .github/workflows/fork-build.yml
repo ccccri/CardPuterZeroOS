@@ -44,7 +44,8 @@ jobs:
           find target/aarch64-unknown-linux-musl/release -maxdepth 1 -type f -executable -name 'gh0st*' \
             -exec cp {} out/bin/ \;
           [ -n "$(ls out/bin)" ] || { echo "no binaries found"; exit 1; }
-          { echo "ref: $REF"; echo "commit: $(git rev-parse HEAD)"; } > out/bin/BUILD.txt
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          { echo "ref: $REF"; echo "commit: $(git rev-parse HEAD)"; echo "version: $version"; } > out/bin/BUILD.txt
           (cd out/bin && sha256sum gh0st* > SHA256SUMS)
           tar -C out/bin -czf out/gh0st-device-binaries.tar.gz .
           ls -l out/bin

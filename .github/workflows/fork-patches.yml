@@ -1,0 +1,154 @@
+# Only in this fork. Every day, and by hand: does our work still go on top of
+# upstream as patches, and does the result pass upstream's own checks?
+#
+# Two targets. `dev` is the early warning. `release` is upstream's main, what
+# devices run: it is skipped while the release is older than the code our
+# patches were written on. A failed run is the alarm: GitHub mails the
+# fork's owner. fork/patches.md says what to do then.
+#
+# Publishes nothing, writes no branch, needs no secrets.
+name: fork-patches
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if nothing changed since the last good run
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  patches:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: release
+            ref: upstream/main
+          - name: dev
+            ref: upstream/dev
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch upstream and our topics
+        run: |
+          git remote add upstream https://github.com/therezor/CardPuterZeroOS.git
+          git fetch -q upstream
+          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
+          # The tools leave the work tree with the checkout: keep a copy.
+          mkdir -p "$RUNNER_TEMP/fork"
+          cp -r fork/tools fork/topics.list "$RUNNER_TEMP/fork/"
+      - name: What is there to do
+        id: what
+        env:
+          REF: ${{ matrix.ref }}
+          NAME: ${{ matrix.name }}
+        run: |
+          go=yes
+          key="$NAME $(git rev-parse "$REF") $(cat fork/topics.list fork/tools/apply-patches.sh | sha256sum | cut -c1-12)"
+          for t in $(grep -vE '^[[:space:]]*(#|$)' fork/topics.list); do
+            base=$(git merge-base "origin/$t" upstream/dev)
+            key="$key $(git rev-parse "origin/$t")"
+            if [ "$NAME" = release ] && ! git merge-base --is-ancestor "$base" "$REF"; then
+              echo "::notice::The release $(git rev-parse --short "$REF") is older than the code $t was written on ($(git rev-parse --short "$base")). Waiting for a newer release."
+              go=no
+            fi
+          done
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "key=patches-$(echo "$key" | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      # A hit means this exact upstream commit and these exact topics passed.
+      - name: Already good?
+        id: seen
+        if: steps.what.outputs.go == 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: .fork-passed
+          key: ${{ steps.what.outputs.key }}
+          lookup-only: true
+      - name: Apply the patches
+        id: apply
+        if: steps.what.outputs.go == 'yes' && (steps.seen.outputs.cache-hit != 'true' || inputs.force)
+        env:
+          REF: ${{ matrix.ref }}
+        run: |
+          "$RUNNER_TEMP/fork/tools/apply-patches.sh" "$REF" "$RUNNER_TEMP/patches"
+          echo "applied=yes" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.what.outputs.go == 'yes' && steps.apply.outcome != 'skipped'
+        with:
+          name: patches-${{ matrix.name }}
+          path: ${{ runner.temp }}/patches/
+          retention-days: 30
+      - name: Toolchain
+        if: steps.apply.outputs.applied == 'yes'
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@v4
+        if: steps.apply.outputs.applied == 'yes'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: patches-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: patches-cargo-${{ runner.os }}-
+      # The same checks as upstream's ci, on the patched tree.
+      - name: Format
+        if: steps.apply.outputs.applied == 'yes'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        if: steps.apply.outputs.applied == 'yes'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Signature and sandbox tools
+        if: steps.apply.outputs.applied == 'yes'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends sqv bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Test
+        if: steps.apply.outputs.applied == 'yes'
+        run: cargo test --workspace
+      - name: Device build
+        if: steps.apply.outputs.applied == 'yes'
+        run: cargo build --release --target aarch64-unknown-linux-musl
+      - name: Pack binaries
+        if: steps.apply.outputs.applied == 'yes'
+        env:
+          NAME: ${{ matrix.name }}
+          REF: ${{ matrix.ref }}
+        run: |
+          mkdir -p out/bin
+          find target/aarch64-unknown-linux-musl/release -maxdepth 1 -type f -executable -name 'gh0st*' \
+            -exec cp {} out/bin/ \;
+          [ -n "$(ls out/bin)" ] || { echo "no binaries found"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          {
+            echo "ref: $NAME"
+            echo "commit: patches on $(git rev-parse "$REF")"
+            echo "version: $version"
+          } > out/bin/BUILD.txt
+          (cd out/bin && sha256sum gh0st* > SHA256SUMS)
+          cp "$RUNNER_TEMP/fork/tools/install-test.sh" out/bin/
+          tar -C out/bin -czf "out/gh0st-fork-$NAME.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        if: steps.apply.outputs.applied == 'yes'
+        with:
+          name: binaries-${{ matrix.name }}
+          path: out/gh0st-fork-${{ matrix.name }}.tar.gz
+          retention-days: 30
+      - name: Remember the good run
+        if: steps.apply.outputs.applied == 'yes'
+        run: date -u > .fork-passed
+      - uses: actions/cache/save@v4
+        if: steps.apply.outputs.applied == 'yes' && steps.seen.outputs.cache-hit != 'true'
+        with:
+          path: .fork-passed
+          key: ${{ steps.what.outputs.key }}

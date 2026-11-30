@@ -3,7 +3,9 @@
 - **Branch:** `feat/hold-popup`
 - **Every changed line:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup
 - **Based on:** upstream `dev` at `a633047` (merged in; first written on `dbfb47f`)
-- **State:** built and tested in CI. Not yet run on a device
+- **State:** built and tested in CI. The first version was run on one device
+  and its look approved there. The way back down was added after and has not
+  been run on a device
 
 ![A tap](../img/popup-tap.png)
 ![Held, leaving an app](../img/popup-exit.png)
@@ -34,8 +36,15 @@ bar over a dimmed screen.
 | Leaving an app, "Hold to exit" | `accent` | `x` |
 | Esc on home, "Hold for power" | `warning` | `power` |
 
-A tap that lets go early leaves the popup up, empty, for the toast's usual
-time: "Hold to exit" in apps, "Hold Esc for power" on home.
+**Let go early, the fill runs back down** at the pace it came, from where it
+got to, and the empty popup stays for the rest of the toast's time: "Hold to
+exit" in apps, "Hold Esc for power" on home. A first version jumped to the
+empty badge in one frame; the user, trying it on the device, asked for it to
+go down as gradually as it went up. This is `widgets::Drain`: it keeps where
+the hold got to and when it ended, asks for a frame every 40 ms while it has
+somewhere to go, and is dropped at zero, so nothing is left running. Pressing
+again starts a new hold from empty. A page with its own Esc menu still opens
+the menu at once, as before.
 
 ## What did not change
 
@@ -104,12 +113,14 @@ runs.
 ## Tests
 
 CI passed: the existing tests of the toasts and of the power hold run
-unchanged. There is **no new test** for the drawing. The pictures from
+unchanged. One new test holds `Drain`'s pace. There is **no new test** for
+the drawing. The pictures from
 `design.rs` were looked at and match the drawing the user chose.
 
 ## Not checked
 
-- The animation on the panel: speed, smoothness, tearing.
+- The way back down on the panel. The fill itself was seen on one device.
+- Tearing and smoothness, measured.
 - Light palettes, by eye.
 - A page that uses `Bars::full()` with a picture on a video plane.
 

@@ -12,9 +12,11 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 backup=/var/backups/gh0st-fork
-# The release these programs are built to replace. Programs alone, onto
-# another version, could be older than the system they land on.
-want=0.5.2+
+# The release these programs are built to replace: the version BUILD.txt
+# names, 0.5.2 for builds that name none. Programs alone, onto another
+# version, could be older than the system they land on.
+named=$(sed -n 's/^version: //p' "$here/BUILD.txt" 2>/dev/null || true)
+want=${named:-0.5.2}+
 # One file under four names: sudo's askpass, the root helper and the root
 # check run by these paths. pkexec refuses a symlink, so they are hard links.
 links="/usr/libexec/gh0st-helper /usr/libexec/gh0st-askpass /usr/libexec/gh0st-root-check"

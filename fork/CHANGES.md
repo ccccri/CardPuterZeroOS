@@ -9,19 +9,26 @@ after it). Nothing has been sent upstream. No pull request is open.
 
 | Topic | Page | Every changed line | State |
 |---|---|---|---|
-| Store: app page, screenshots ahead, system apps | [store.md](changes/store.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store) | CI passed. Not run on a device. Root side never run on real apt |
-| UI: hold popup | [hold-popup.md](changes/hold-popup.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup) | CI passed. Not run on a device |
-| UI: battery and Wi-Fi in the top bar | [status-bar.md](changes/status-bar.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar) | CI passed. Pictures approved on the panel. Not run on a device |
+| Store: app page, screenshots ahead, system apps | [store.md](changes/store.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store) | CI passed. Pages used on one device. Root side never run on real apt |
+| UI: hold popup | [hold-popup.md](changes/hold-popup.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup) | CI passed. Look approved on one device. The way back down not yet run there |
+| UI: battery and Wi-Fi in the top bar | [status-bar.md](changes/status-bar.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar) | CI passed. Approved running on one device |
 
 ## The three together
 
 - **Branch:** `device`, upstream `dev` with the three topics merged. No work
   of its own. [Compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...device)
-- **Tested:** at `4d1f372`,
-  [ci](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46440790633) and
-  [fork-build](https://github.com/ccccri/CardPuterZeroOS/actions/runs/46440801237)
-  passed. Not yet installed on a device. How to try it:
-  [test-install.md](test-install.md)
+- **Tested:** `4d1f372` was installed on one device with the trial installer
+  and used. Later heads: see the latest `ci` and `fork-build` runs of
+  `device`. How to try it: [test-install.md](test-install.md)
+- **Upstream:** not meant to be sent
+
+## Fork: the patch model and its daily check
+
+- **Why:** the user wants this work to follow upstream's releases by itself,
+  and to hear of it at once when a patch stops applying
+- **Files:** [patches.md](patches.md), `fork/topics.list`,
+  `fork/tools/apply-patches.sh`, `.github/workflows/fork-patches.yml`, and a
+  front page of our own, `README.md`
 - **Upstream:** not meant to be sent
 
 ## Designs and findings, no code

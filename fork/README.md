@@ -11,12 +11,30 @@ a `Co-Authored-By` line.
 | Branch | Holds |
 |---|---|
 | `dev` | A copy of upstream `dev`. No work of ours goes in directly |
-| `main` | Upstream `main`, plus this folder and `.github/workflows/fork-build.yml` |
+| `main` | The front page (`README.md`), this folder, and our two workflows, on a copy of upstream's code as a fork has it |
 | `feat/<topic>`, `fix/<topic>` | One topic each, branched from `dev` |
 | `device` | `dev` with the topics to try on a device merged in. Nothing is written here directly |
 
 A topic branch holds only its own change, so a pull request to upstream `dev`
 carries nothing that is only for this fork.
+
+## The front page
+
+The repository's `README.md` is ours: that this is a fork, and **the list of
+what it changes**, short enough to read on arrival. Upstream's own README is
+not repeated. **Each new change adds its row there**, with how far it is
+tested. The detail goes in `changes/`.
+
+## Patches
+
+The topics go on top of upstream as patches, and a daily workflow checks that
+they still do: [patches.md](patches.md). A topic joins the build when it is
+added to [topics.list](topics.list).
+
+## Speed
+
+The user of this fork asked to look after speed as the work goes on. Measure
+on a device before and after where it can be done, and say when it was not.
 
 ## Commits
 
@@ -62,6 +80,7 @@ says how to use it.
 |---|---|
 | `ci` (upstream) | Format, clippy, tests, device build. Start it by hand on a topic branch |
 | `fork-build` (ours) | Device binaries and simulator screenshots as downloads |
+| `fork-patches` (ours) | Every day: do the patches still go on upstream, and pass its checks ([patches.md](patches.md)) |
 | `os` (upstream) | The full SD card image, as a download. By hand, when needed. On `dev` a push also replaces this fork's `test-build` release |
 | `apt` (upstream) | Disabled. It publishes the package repo and needs upstream's kind of signing key |
 

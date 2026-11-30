@@ -3,8 +3,9 @@
 - **Branch:** `feat/store`
 - **Every changed line:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store
 - **Based on:** upstream `dev` at `a633047` (0.5.2 and the commits after it)
-- **State:** built and tested in CI. **Not yet run on a device. Removing and
-  installing a system app has never run against a real apt**
+- **State:** built and tested in CI. The app page and the System views were
+  used on one device. **Removing and installing a system app has never run
+  against a real apt**
 - **Design in the project's own docs:** `docs/store.md`, updated in the branch
 
 This branch holds three changes that share the Store's files. If upstream
@@ -109,6 +110,15 @@ Text, Keyboard, Keyring, Settings, Updates and the Store are inside the
 `gh0st.terminal` can point at another terminal (`docs/apps.md`), but no
 screen sets it and none was tried, so the terminal stays.
 
+**Colours say what happens.** After trying it on the device, the user asked
+for one language for hidden: **yellow**. The Hide chip is yellow and so is
+the Hidden pill it leaves (it was blue). The chip then reads Show, in the
+palette's **green** (`Look::Restore`, `Chip::restore`), as it brings the app
+back. Both are held. The green is the palette's `ok`, not its accent, which
+is violet in some palettes.
+
+![Hidden](../img/store-24-system-hidden.png)
+
 **The list** tags the protected ones "Protected" and the others "Built in".
 The words are drawn quietly on the name's line (`widgets::app_row_mark`,
 `Ui::apps_marked`), because a tag cut each description short.
@@ -172,6 +182,25 @@ sits before All apps. `examples/mockups.rs` does the same in three scenes,
 adds the image's packages to its dpkg status, draws a stand-in screenshot
 when no art is given, and adds scenes 19 to 23. The design lint ran on every
 scene.
+
+## Speed
+
+The user saw one long stall entering System, on the first use after the
+install. It did not come back in a measurement on that device: the app run in
+its sim over the real catalog, timed from the wake to the finished frame
+(drawing and writing the PNG, not the panel flush).
+
+| Step | Time |
+|---|---|
+| Home to the System list | 18 ms |
+| Moving in the list | 22 to 24 ms |
+| Home to All apps, with icons | 25 ms |
+| Start of the app to its first frame, warm cache, 3 runs | 77 to 85 ms |
+
+So the cause is **not known**. Candidates not tested: a cold SD card right
+after a reboot, or other work at that moment. Opening the app reads dpkg's
+status file twice now (once for the catalog's apps, once for the system
+ones), a few milliseconds that could be one read.
 
 ## Not checked, in order of risk
 

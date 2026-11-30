@@ -69,5 +69,5 @@ On the device, as a normal user, on a copy of the programs in `/var/tmp`
 (paths rewritten, no root): install, a second install, rollback, and a
 damaged file. The four names stayed one file, the second install kept the
 first backup, rollback gave back identical programs, and the damaged file
-stopped the install with nothing changed. **The real run with root has not
-happened yet.**
+stopped the install with nothing changed. **The real install with root ran on one device
+on 2026-11-30 and worked.** The rollback has not been run with root.
