@@ -28,26 +28,27 @@ pub struct Battery {
 }
 
 // [fork begin] A filled pill with the percent inside, so the number takes
-// no room of its own. 25x13 holds "100" in the bold digits below.
-const BATTERY_W: i32 = 25;
-const BATTERY_H: i32 = 13;
+// no room of its own. 23x11 holds "100" in the bold digits below: taller,
+// the pill looked heavy on the panel.
+const BATTERY_W: i32 = 23;
+const BATTERY_H: i32 = 11;
 /// Pixels cut from each end of a row, outermost rows first: round corners.
 const BATTERY_ROUND: [i32; 3] = [2, 1, 0];
-/// 5x9 digits with two pixel stems. One pixel strokes were faint on the
+/// 5x7 digits with two pixel stems. One pixel strokes were faint on the
 /// panel, most where the fill's edge cuts through a digit.
 const DIGIT_W: i32 = 5;
-const DIGIT_H: i32 = 9;
-const DIGITS: [&[u8; 45]; 10] = [
-    b".###.#######.####.####.####.####.#######.###.",
-    b"..##..###.####...##...##...##...##.##########",
-    b".###.#######.##...##..##..##..##...##########",
-    b"####.#####...##...##.###....##...###########.",
-    b"...##..###.######.####.############...##...##",
-    b"############...####.#####...##...###########.",
-    b".###.####.##...####.#######.####.#######.###.",
-    b"##########...##...##..##...##..##...##...##..",
-    b".###.#######.####.##.###.##.####.#######.###.",
-    b".###.#######.####.#######.####...##.####.###.",
+const DIGIT_H: i32 = 7;
+const DIGITS: [&[u8; 35]; 10] = [
+    b".###.##.####.####.####.####.##.###.",
+    b"..##..###...##...##...##...##.#####",
+    b".###.##.##...##..##..##..##...#####",
+    b"####....##...##.###....##...######.",
+    b"...##..###.######.#######...##...##",
+    b"#######...####....##...####.##.###.",
+    b".###.##...##...####.##.####.##.###.",
+    b"#####...##...##..##..##...##...##..",
+    b".###.##.####.##.###.##.####.##.###.",
+    b".###.##.####.##.####...##...##.###.",
 ];
 
 /// The Wi-Fi fan, 13x9. A digit is the signal level that lights the pixel:
@@ -433,7 +434,7 @@ fn battery(c: &mut Canvas, t: &Theme, right: i32, r: Rect, b: Battery) -> i32 {
         }
     }
     let nub = if percent == 100 { fill } else { empty };
-    c.fill(Rect::new(bx + w, by + (h - 4) / 2, 2, 4), nub);
+    c.fill(Rect::new(bx + w, by + (h - 5) / 2, 2, 5), nub);
 
     let all = [percent / 100, percent / 10 % 10, percent % 10];
     let skip = match percent {

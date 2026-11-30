@@ -31,6 +31,10 @@ const CASES: &[Case] = &[
     ("07-charged", "Mint", 100, true, 4, "100% charging"),
     ("08-no-signal", "Mint", 87, false, 0, "87%  Wi-Fi 0 of 4"),
     ("09-light", "Paper", 56, false, 3, "56%  light palette"),
+    ("10-cut-62", "Mint", 62, false, 4, "62%"),
+    ("11-cut-44", "Mint", 44, false, 4, "44%"),
+    ("12-low-10", "Mint", 10, false, 4, "10% low"),
+    ("13-phantom", "Phantom", 56, true, 4, "56% charging, Phantom"),
 ];
 
 fn main() -> std::io::Result<()> {
