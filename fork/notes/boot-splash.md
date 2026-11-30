@@ -252,6 +252,45 @@ backlight is already lit at power on), and what the glass shows when Linux's
 driver takes over. Delays in the script hold up the boot, so it is a place for
 a still picture, not a loop.
 
+### More on the firmware, the same day
+
+- The stock `start.elf` on the device holds the option name `splash_screen`
+  and the message `splash_screen: %s: No such file or directory`. So the
+  stock firmware reads the line. **Still not tried.**
+- The format has three things: set up a bus, send bytes, wait. No loop, and a
+  wait holds the boot ([its README](https://github.com/raspberrypi/utils/tree/master/splashasm)).
+  So no animation that runs while Linux starts. A short intro is possible, and
+  each millisecond of it is added to the boot.
+
+### Where the boot's time goes
+
+One boot with both trials on, `systemd-analyze` and unit timestamps. Kernel
+seconds.
+
+| At | What |
+|---|---|
+| 2.4 s | the kernel runs `init` |
+| 3.3 to 4.5 s | systemd starts and loads its units |
+| 8.84 s | `basic.target` |
+| 9.05 to 10.79 s | NetworkManager starts (1.74 s) |
+| 11.01 s | `network.target` |
+| 11.02 to 11.10 s | `systemd-user-sessions` |
+| 11.10 to 12.25 s | `user@1000` |
+| 12.31 s | the shell |
+
+**The shell waits for the network.** Debian's `systemd-user-sessions.service`
+is ordered after `network.target`, and the user's session after it. Gh0st OS
+follows the network by netlink and needs none to draw its lock screen. Taking
+`network.target` out of that ordering could give back **up to about 2 s**. A
+drop-in can't remove an `After=`: it takes a copy of the unit in
+`/etc/systemd/system`. **Estimated, not tried.** To check: SSH, the network
+status in the bar at first frame, apps that expect a network at start.
+
+Smaller, not measured as gains: `systemd-binfmt` and its mount sit on
+`sysinit`'s longest path (about 0.6 s), and matter only to who runs foreign
+binaries. The kernel's log is silent from 0.07 to 1.23 s; why needs a boot
+with `initcall_debug`.
+
 ## The exits, drawn
 
 | Name | What happens | Length |
