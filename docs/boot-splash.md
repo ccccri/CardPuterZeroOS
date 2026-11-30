@@ -11,9 +11,9 @@ lock screen.
 
 It takes the place of the logo `fb_load` draws, which is on white.
 
-**The firmware stage is not yet tried on a device.** The two Linux stages
-were seen on one CardputerZero in an earlier form (a loading animation), which
-is how the panel turned out to light from our own program.
+**Works on one CardputerZero:** the stock firmware shows the picture about
+2 s after power on, and it stays through to the lock screen. First-boot setup
+and the image build are not tried.
 
 ## Pieces
 
@@ -57,8 +57,7 @@ for the format's own assembler, which must give the same bytes.
   measured.
 - The picture is white only: the user's palette can't be read that early.
 
-**Not known until tried:** whether the firmware on a CM0 shows it, and how
-soon after power on.
+What it adds to the firmware's part of the boot is not measured.
 
 **If the boot goes wrong:** the boot partition is FAT. Take the
 `splash_screen=` line out of `config.txt` on any computer.
@@ -86,8 +85,8 @@ reaches a panel it has not set up. It sends along the scan lines, for MADCTL
 rows of a memory that has 240 that way round. A panel that Linux finds in
 sleep, or in 0x90, never sees this: on the same boot, once mended, three
 resets and three disable and enable cycles all left it pulsing. The file now
-leaves 0x90. **That this also ends the dark panel is not yet confirmed by a
-boot.**
+leaves 0x90. On the next boot the turned picture was gone and the panel
+needed no reset.
 
 So the program looks, 0.5, 1.3 and 2.6 s after its first frame and once more
 as it hands over: if the driver has sent frames and never timed a pulse, it
