@@ -42,6 +42,8 @@ fn main() {
     match program.as_str() {
         "--version" | "version" => println!("gh0st {}", env!("CARGO_PKG_VERSION")),
         "shell" | "gh0st-shell" => std::process::exit(gh0st_shell::run::main(&text(args))),
+        // [fork] The boot animation, a system unit (docs/boot-splash.md).
+        "splash" => std::process::exit(gh0st_shell::splash::main(&text(args))),
         "helper" | "gh0st-helper" => std::process::exit(helper::main(&text(args))),
         "gh0st-askpass" => std::process::exit(askpass::main(&text(args))),
         "gh0st-root-check" => std::process::exit(root::check_main()),
@@ -57,8 +59,9 @@ fn main() {
         "pick-color" => std::process::exit(open::pick_color(&args.collect::<Vec<_>>())),
         "wallpaper" => std::process::exit(open::wallpaper(&args.collect::<Vec<_>>())),
         _ => {
+            // [fork] `splash` is in the list.
             eprintln!(
-                "usage: gh0st <shell|helper|update|store|keyring|session|open|screenshot|pick-color|wallpaper|audio|version>"
+                "usage: gh0st <shell|splash|helper|update|store|keyring|session|open|screenshot|pick-color|wallpaper|audio|version>"
             );
             std::process::exit(2);
         }

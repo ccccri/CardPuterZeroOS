@@ -13,6 +13,8 @@ pub mod image;
 pub mod lint;
 pub mod qr;
 pub mod snapshot;
+// [fork] The boot animation's pictures.
+pub mod splash;
 pub mod theme;
 pub mod wallpaper;
 pub mod widgets;

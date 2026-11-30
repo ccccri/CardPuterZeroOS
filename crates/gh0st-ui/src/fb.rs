@@ -12,6 +12,11 @@ use std::path::{Path, PathBuf};
 
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
+// [fork begin] For the boot animation, the first to draw (`activate`).
+const FBIOPUT_VSCREENINFO: libc::c_ulong = 0x4601;
+/// `FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE`: set the mode even if unchanged.
+const ACTIVATE_FORCED: u32 = 128;
+// [fork end]
 /// `_IO('F', 0xC0)` in gh0st's panel driver: returns once the written pages
 /// are on the wire. Stock fbdev answers ENOTTY.
 const GH0ST_FBIO_PRESENT: libc::c_ulong = 0x46C0;
@@ -171,6 +176,24 @@ impl Framebuffer {
             path: path.to_path_buf(),
         })
     }
+
+    // [fork begin]
+    /// Has the driver set the mode, which turns the panel and its backlight
+    /// on. With no fbcon, writes alone reach a panel that something else
+    /// already lit. The shell never needs this: something drew before it.
+    pub fn activate(&mut self) -> io::Result<()> {
+        let mut var = self.var;
+        // `rest` starts with `nonstd`, then `activate`.
+        var.rest[1] = ACTIVATE_FORCED;
+        // SAFETY: the struct matches linux/fb.h and is the kernel's own
+        // answer with one field set.
+        let r = unsafe { libc::ioctl(self.file.as_raw_fd(), FBIOPUT_VSCREENINFO as _, &mut var) };
+        if r != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    // [fork end]
 
     fn row_mut(&mut self, y: i32) -> &mut [u8] {
         let start = y as usize * self.stride;
