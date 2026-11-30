@@ -1634,6 +1634,69 @@ pub fn card_h(t: &Theme, body_h: i32) -> i32 {
     1 + t.m.card_pad - lead + 18 + t.m.card_gap + body_h + t.m.card_pad + 1
 }
 
+// [fork begin] The popup for a key held to leave or to open power. The thin
+// bar under a toast's text looked tacked on: here the whole capsule is the
+// progress.
+const HOLD_H: i32 = 36;
+/// Between the capsule's edge and the fill, all round.
+const HOLD_INSET: i32 = 3;
+/// How much of the screen behind goes to black, of 255.
+const HOLD_DIM: u8 = 115;
+
+/// A capsule floating above `bottom` over a dimmed screen. A round badge in
+/// `col` holds `symbol`; the fill grows out of it with `pc`, 0
+/// to 100, and the words take the ground's colour where it passes under
+/// them. Dims what is there, so call it once on a freshly drawn frame.
+/// Returns where the capsule went.
+pub fn hold_popup(
+    c: &mut Canvas,
+    t: &Theme,
+    bottom: i32,
+    col: Color,
+    symbol: &str,
+    text: &str,
+    pc: u8,
+) -> Rect {
+    let screen = c.bounds();
+    c.fill_alpha(screen, 0, HOLD_DIM);
+    let badge = HOLD_H - 2 * HOLD_INSET;
+    let f = t.f.body_bold;
+    let tw = f.measure(text);
+    let w = (HOLD_INSET + badge + 8 + tw + 16).min(t.m.width - 2 * t.m.margin);
+    let r = Rect::new((t.m.width - w) / 2, bottom - HOLD_H - 4, w, HOLD_H);
+    lifted(c, t, r, HOLD_H / 2);
+    let words = Rect::new(r.x + HOLD_INSET + badge + 8, r.y, tw, r.h);
+    text_in(c, f, words, text, t.c.fg);
+
+    let room = r.w - 2 * HOLD_INSET - badge;
+    let fill = Rect::new(
+        r.x + HOLD_INSET,
+        r.y + HOLD_INSET,
+        badge + room * pc.min(100) as i32 / 100,
+        badge,
+    );
+    let rad = badge / 2;
+    c.round_rect(fill, rad, col);
+    // The words again inside the fill, a row at a time, so they change
+    // colour along its round end and not along a straight cut.
+    let old = c.clip();
+    for dy in 0..fill.h {
+        let from_mid = (dy as f32 + 0.5 - rad as f32).abs();
+        let half = ((rad * rad) as f32 - from_mid * from_mid).max(0.0).sqrt();
+        let cut = rad - half.round() as i32;
+        let row = Rect::new(fill.x + cut, fill.y + dy, fill.w - 2 * cut, 1);
+        c.set_clip(row.intersect(&old));
+        text_in(c, f, words, text, t.c.bg);
+    }
+    c.set_clip(old);
+
+    let s = IconSize::Bar as i32;
+    let (ix, iy) = Rect::new(fill.x, fill.y, badge, badge).centre(s, s);
+    icon::draw(c, symbol, IconSize::Bar, ix, iy, t.c.bg);
+    r
+}
+// [fork end]
+
 /// A short line in a card that floats above `bottom`, with its tone's icon.
 /// `held` fills a bar along its foot, 0 to 100, for a key that must be held.
 /// Returns where it went.

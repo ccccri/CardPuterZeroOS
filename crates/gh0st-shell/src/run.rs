@@ -3921,7 +3921,7 @@ impl Shell {
                     self.dirty = true;
                 }
                 State::Release if self.esc_hold.let_go(k.code) => {
-                    self.toast("Hold Esc for power");
+                    self.toast(POWER_HINT);
                 }
                 _ => {}
             }
@@ -4876,16 +4876,8 @@ impl Shell {
         ) {
             self.draw_low_battery();
             if let Some(pc) = self.esc_hold.fill() {
-                let bottom = t.m.height - t.m.hint_h;
-                let info = gh0st_ui::theme::Tone::Info;
-                widgets::toast(
-                    &mut self.canvas,
-                    &t,
-                    bottom,
-                    info,
-                    "Hold for power",
-                    Some(pc),
-                );
+                // [fork] The hold popup in place of a toast with a bar.
+                power_popup(&mut self.canvas, &t, "Hold for power", pc);
             } else if let Some((icon, label, pct)) = self.level {
                 widgets::level_bar(&mut self.canvas, &t, icon, label, pct);
             } else if let (Some(row), Some(_)) = (&self.toast_notice, &self.toast) {
@@ -4899,6 +4891,9 @@ impl Shell {
                     &row.name,
                     &row.notice.title,
                 );
+            } else if matches!(&self.toast, Some((text, _)) if text == POWER_HINT) {
+                // [fork] Esc let go early: the same popup, empty.
+                power_popup(&mut self.canvas, &t, POWER_HINT, 0);
             } else if let Some((text, _)) = &self.toast {
                 let bottom = t.m.height - t.m.hint_h;
                 let info = gh0st_ui::theme::Tone::Info;
@@ -5168,6 +5163,16 @@ fn terminal_of(c: &Config) -> String {
         .unwrap_or(child::DEFAULT_TERMINAL)
         .to_string()
 }
+
+// [fork begin] The popup of Esc held on home, yellow for power.
+/// What a tap of Esc on home says.
+const POWER_HINT: &str = "Hold Esc for power";
+
+fn power_popup(c: &mut Canvas, t: &Theme, text: &str, pc: u8) {
+    let bottom = t.m.height - t.m.hint_h;
+    widgets::hold_popup(c, t, bottom, t.c.warning, "power", text, pc);
+}
+// [fork end]
 
 /// The system manager says "stopping" from the moment a shutdown or
 /// restart starts; the user manager stopping the shell may not. Asked over
