@@ -971,6 +971,7 @@ impl Runtime {
             next: now + HOLD_FRAME_MS,
             pc: 0,
         });
+        // [fork] Named, so drawing can tell it apart.
         self.show_toast(EXIT_HINT.into(), Tone::Info, now);
     }
 

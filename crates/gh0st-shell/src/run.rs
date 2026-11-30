@@ -3923,6 +3923,7 @@ impl Shell {
                     self.dirty = true;
                 }
                 State::Release if self.esc_hold.let_go(k.code) => {
+                    // [fork] Named, so drawing can tell it apart.
                     self.toast(POWER_HINT);
                 }
                 _ => {}
