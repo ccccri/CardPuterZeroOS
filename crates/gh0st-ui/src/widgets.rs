@@ -27,14 +27,62 @@ pub struct Battery {
     pub charging: bool,
 }
 
-/// Ten rows tall, so the bolt fits inside without cutting the outline.
-const BATTERY_W: i32 = 17;
-const BATTERY_H: i32 = 10;
+// [fork begin] A filled pill with the percent inside, so the number takes
+// no room of its own. 23x11 holds "100" in the bold digits below: taller,
+// the pill looked heavy on the panel.
+const BATTERY_W: i32 = 23;
+const BATTERY_H: i32 = 11;
+/// Pixels cut from each end of a row, outermost rows first: round corners.
+const BATTERY_ROUND: [i32; 3] = [2, 1, 0];
+/// 5x7 digits with two pixel stems. One pixel strokes were faint on the
+/// panel, most where the fill's edge cuts through a digit.
+const DIGIT_W: i32 = 5;
+const DIGIT_H: i32 = 7;
+const DIGITS: [&[u8; 35]; 10] = [
+    b".###.##.####.####.####.####.##.###.",
+    b"..##..###...##...##...##...##.#####",
+    b".###.##.##...##..##..##..##...#####",
+    b"####....##...##.###....##...######.",
+    b"...##..###.######.#######...##...##",
+    b"#######...####....##...####.##.###.",
+    b".###.##...##...####.##.####.##.###.",
+    b"#####...##...##..##..##...##...##..",
+    b".###.##.####.##.###.##.####.##.###.",
+    b".###.##.####.##.####...##...##.###.",
+];
+
+/// The Wi-Fi fan, 13x9. A digit is the signal level that lights the pixel:
+/// level n lights the digits under n. A filled fan: thin arcs were hard to
+/// see on the panel.
+const WIFI_W: i32 = 13;
+const WIFI_FAN: [&[u8; 13]; 9] = [
+    b"....33333....",
+    b"..333333333..",
+    b".33333333333.",
+    b".33222222233.",
+    b"..222222222..",
+    b"...2111112...",
+    b"....11111....",
+    b".....000.....",
+    b"......0......",
+];
+
+fn wifi_fan(c: &mut Canvas, x: i32, y: i32, level: u8, on: Color, off: Color) {
+    for (j, row) in WIFI_FAN.iter().enumerate() {
+        for (i, &p) in row.iter().enumerate() {
+            if p.is_ascii_digit() {
+                let col = if p - b'0' < level { on } else { off };
+                c.fill(Rect::new(x + i as i32, y + j as i32, 1, 1), col);
+            }
+        }
+    }
+}
+// [fork end]
 
 /// The charging bolt, as tall as the room inside the outline. Drawn by
 /// hand: the smallest baked icon is 12 px.
 const BOLT_W: i32 = 5;
-const BOLT_H: i32 = BATTERY_H - 2;
+const BOLT_H: i32 = 8; // [fork] Its own height: the pill is taller now.
 const BOLT: [u8; (BOLT_W * BOLT_H) as usize] = pixel_mask(
     b"\
 ..###\
@@ -190,8 +238,12 @@ fn draw_status(c: &mut Canvas, t: &Theme, s: &Status, bluetooth: bool) -> bool {
     }
     match s.net {
         Net::Wifi(level) => {
-            x -= 11;
-            signal_bars(c, x, inner.y + 3, 9, level, t.c.fg, t.c.border);
+            // [fork] A Wi-Fi fan: the four bars read as mobile signal. The
+            // unlit part takes the empty battery's colour, which shows
+            // better than the border's.
+            x -= WIFI_W;
+            let off = mix(t.c.bg, t.c.muted, 110);
+            wifi_fan(c, x, inner.y + 4, level, t.c.fg, off);
             x -= 8;
         }
         Net::Ethernet => {
@@ -349,43 +401,74 @@ fn slot_visual(c: &mut Canvas, t: &Theme, r: Rect, v: &Visual) {
     }
 }
 
-/// Battery outline with fill and percentage, right-aligned to `right`.
-/// Returns its left edge.
+// [fork begin] The battery as a pill with the percent inside.
+/// Filled up to the percent, right-aligned to `right`. Digits are cut out
+/// of the filled part and drawn in ink on the empty part. Returns its left
+/// edge.
 fn battery(c: &mut Canvas, t: &Theme, right: i32, r: Rect, b: Battery) -> i32 {
-    let label = Percent::new(b.percent);
-    let low = !b.charging && b.percent <= 5;
-    let ink = if low { t.c.critical } else { t.c.fg };
-    let x = text_right(c, t.f.small, right, r, label.as_str(), ink) - 4;
+    let percent = b.percent.min(100);
     let (w, h) = (BATTERY_W, BATTERY_H);
-    let bx = x - w - 2;
+    // The bolt sits after the nub: inside, it would cover the number.
+    let tail = if b.charging { 3 + BOLT_W } else { 2 };
+    let bx = right - w - tail;
     let by = r.y + (r.h - h) / 2;
     let fill = if b.charging {
         t.c.accent
-    } else if b.percent <= 5 {
+    } else if percent <= 5 {
         t.c.critical
-    } else if b.percent <= 20 {
+    } else if percent <= 20 {
         t.c.warning
     } else {
         t.c.fg
     };
-    c.stroke_round_rect(Rect::new(bx, by, w, h), 1, t.c.muted);
-    c.fill(Rect::new(bx + w, by + (h - 4) / 2, 2, 4), t.c.muted);
-    let inner = w - 4;
-    let level = ((inner * b.percent.min(100) as i32) + 50) / 100;
-    c.fill(Rect::new(bx + 2, by + 2, level.max(1), h - 4), fill);
-    if b.charging {
-        let (ox, oy) = (bx + (w - BOLT_W) / 2, by + 1);
-        // A background ring parts the bolt from the fill. It stays inside
-        // the outline.
-        let room = Rect::new(bx + 1, by + 1, w - 2, h - 2);
-        for (i, _) in BOLT.iter().enumerate().filter(|(_, a)| **a != 0) {
-            let (x, y) = (ox + i as i32 % BOLT_W, oy + i as i32 / BOLT_W);
-            c.fill(Rect::new(x - 1, y - 1, 3, 3).intersect(&room), t.c.bg);
+    let empty = mix(t.c.bg, t.c.muted, 110);
+    let level = ((w * percent as i32) + 50) / 100;
+    let edge = bx + level.max(2);
+    for row in 0..h {
+        let from_end = row.min(h - 1 - row) as usize;
+        let cut = BATTERY_ROUND.get(from_end).copied().unwrap_or(0);
+        let (x0, x1) = (bx + cut, bx + w - cut);
+        c.fill(Rect::new(x0, by + row, x1 - x0, 1), empty);
+        if edge > x0 {
+            c.fill(Rect::new(x0, by + row, edge.min(x1) - x0, 1), fill);
         }
-        c.mask8(ox, oy, BOLT_W, BOLT_H, &BOLT, t.c.fg);
+    }
+    let nub = if percent == 100 { fill } else { empty };
+    c.fill(Rect::new(bx + w, by + (h - 5) / 2, 2, 5), nub);
+
+    let all = [percent / 100, percent / 10 % 10, percent % 10];
+    let skip = match percent {
+        100 => 0,
+        10..=99 => 1,
+        _ => 2,
+    };
+    let n = 3 - skip;
+    let text_w = n as i32 * (DIGIT_W + 1) - 1;
+    let tx = bx + (w - text_w + 1) / 2;
+    let ty = by + (h - DIGIT_H + 1) / 2;
+    for (k, &d) in all[skip..].iter().enumerate() {
+        for (i, &p) in DIGITS[d as usize].iter().enumerate() {
+            if p == b'#' {
+                let x = tx + k as i32 * (DIGIT_W + 1) + i as i32 % DIGIT_W;
+                let y = ty + i as i32 / DIGIT_W;
+                let ink = if x < edge { t.c.bg } else { t.c.fg };
+                c.fill(Rect::new(x, y, 1, 1), ink);
+            }
+        }
+    }
+    if b.charging {
+        c.mask8(
+            bx + w + 3,
+            by + (h - BOLT_H) / 2,
+            BOLT_W,
+            BOLT_H,
+            &BOLT,
+            t.c.accent,
+        );
     }
     bx
 }
+// [fork end]
 
 /// "87%" without allocating: the bar redraws every minute.
 struct Percent {
@@ -2100,27 +2183,28 @@ mod tests {
         c
     }
 
+    // [fork begin] Replaces the test of the bolt inside the old outline.
     #[test]
-    fn charging_draws_a_bolt_inside_the_battery_and_moves_nothing() {
-        let bolt = BOLT.iter().filter(|&&a| a != 0).count();
+    fn charging_adds_a_bolt_and_leaves_the_clock_alone() {
         for p in PALETTES {
             let t = Theme::new(*p);
-            // At 5% and under the percent turns critical, which this does
-            // not count.
-            for percent in [15, 50, 100] {
+            let clock_x = t.m.width - t.m.pad - t.f.small_bold.measure("12:00");
+            for percent in [4, 15, 56, 100] {
                 let (on, off) = (bar(&t, percent, true), bar(&t, percent, false));
-                let ink = |c: &Canvas| c.pixels().iter().filter(|&&px| px == t.c.fg).count();
-                // Above 20% the fill itself is fg until charging turns it accent.
-                if percent <= 20 {
-                    assert_eq!(ink(&on), ink(&off) + bolt, "{} {percent}%", p.name);
-                }
-                let changed: Vec<i32> = (0..on.pixels().len())
+                let right = (0..on.pixels().len())
                     .filter(|&i| on.pixels()[i] != off.pixels()[i])
                     .map(|i| i as i32 % t.m.width)
-                    .collect();
-                let span = changed.iter().max().unwrap() - changed.iter().min().unwrap();
-                assert!(span < BATTERY_W, "{} {percent}%: {span}", p.name);
+                    .max();
+                assert!(
+                    right.is_some_and(|x| x < clock_x),
+                    "{} {percent}%: {right:?}",
+                    p.name
+                );
             }
         }
     }
+
+    // "100" and its two gaps fit inside the pill, checked as it compiles.
+    const _: () = assert!(3 * DIGIT_W + 2 <= BATTERY_W - 4 && DIGIT_H <= BATTERY_H - 4);
+    // [fork end]
 }
