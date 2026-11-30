@@ -1300,32 +1300,36 @@ impl Store {
     // The apps the image ships.
 
     fn draw_system(&self, ui: &mut Ui) {
-        let items: Vec<AppItem> = system::APPS
+        let t = *ui.theme();
+        let marks: Vec<(&str, _)> = system::APPS
             .iter()
             .enumerate()
             .map(|(i, a)| {
                 let removable = a.kind() == system::Kind::Removable;
                 let removed = self.sys.get(i).is_some_and(|s| s.version.is_none());
-                let tag = if removable && self.busy_with(a.package) {
-                    ("\u{2026}", Tone::Info)
+                if removable && self.busy_with(a.package) {
+                    ("Working\u{2026}", t.c.info)
                 } else if removable && removed {
-                    ("Removed", Tone::Info)
+                    ("Removed", t.c.info)
                 } else if a.kind() == system::Kind::Protected {
-                    ("Protected", Tone::Warning)
+                    ("Protected", t.c.warning)
                 } else {
-                    ("Built in", Tone::Ok)
-                };
-                AppItem {
-                    label: a.name,
-                    note: a.what,
-                    visual: Visual::System { icon: a.icon },
-                    pinned: false,
-                    count: 0,
-                    tag: Some(tag),
+                    ("Built in", t.c.muted)
                 }
             })
             .collect();
-        ui.apps(&self.sys_list, &items);
+        let items: Vec<AppItem> = system::APPS
+            .iter()
+            .map(|a| AppItem {
+                label: a.name,
+                note: a.what,
+                visual: Visual::System { icon: a.icon },
+                pinned: false,
+                count: 0,
+                tag: None,
+            })
+            .collect();
+        ui.apps_marked(&self.sys_list, &items, &marks);
     }
 
     fn draw_system_app(&self, ui: &mut Ui, i: usize) {

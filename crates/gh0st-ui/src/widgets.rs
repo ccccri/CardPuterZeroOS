@@ -1012,6 +1012,17 @@ pub fn app_row_content(c: &mut Canvas, t: &Theme, r: Rect, item: &AppItem, selec
     }
 }
 
+/// [fork] A quiet word at the right of an app row's name line, in the chips'
+/// small face. A tag is as tall as the row and cuts the note under the name
+/// short; this leaves the note its whole width. Draw it over an
+/// [`app_row`] whose item has no tag.
+pub fn app_row_mark(c: &mut Canvas, t: &Theme, r: Rect, word: &str, color: Color, selected: bool) {
+    let name = if selected { t.f.body_bold } else { t.f.body };
+    let (y1, _) = two_lines(t, r, name);
+    let x = r.right() - 10 - t.f.chip.measure(word);
+    t.f.chip.draw(c, x, y1, word, color);
+}
+
 /// Baselines for a label and a Caption note under it, centred as one block
 /// on their capitals. The gap leaves room for the label's descenders.
 fn two_lines(t: &Theme, r: Rect, label: Font) -> (i32, i32) {
