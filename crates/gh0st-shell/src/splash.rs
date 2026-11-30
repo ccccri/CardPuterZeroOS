@@ -17,7 +17,7 @@ use gh0st_ui::display::{Display, Frames};
 use gh0st_ui::fb::Framebuffer;
 use gh0st_ui::splash::{Art, LINE, LINE_STEP_MS, OUT_MS, line, reveal, still};
 use gh0st_ui::splash_file;
-use gh0st_ui::theme::{self, PANEL_OFF};
+use gh0st_ui::theme;
 use gh0st_ui::{Canvas, Color};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
