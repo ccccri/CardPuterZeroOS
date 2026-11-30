@@ -9,17 +9,17 @@ use crate::pics::Pics;
 use crate::{shots, system, words};
 use gh0st_app::cycle;
 use gh0st_app::gfx::Rect;
-use gh0st_app::gfx::icon::{self, IconSize};  // [fork] Thumbnail placeholders.
+use gh0st_app::gfx::icon::{self, IconSize}; // [fork] Thumbnail placeholders.
 use gh0st_app::gfx::image::Image;
 use gh0st_app::gfx::widgets::{self, AppItem, Visual};
 use gh0st_app::helper::{Finished, Helper};
 use gh0st_app::prelude::*;
-use gh0st_core::apps::stock_key;  // [fork] Home's hide key.
+use gh0st_core::apps::stock_key; // [fork] Home's hide key.
 use gh0st_core::config::key;
 use gh0st_core::rootapps;
 use gh0st_core::store::{self, About, App, Catalog, Flags, Icons, Mirror, Outcome, State};
 use gh0st_core::update::{self, Phase, Progress};
-use std::cell::Cell;  // [fork] The page's scroll limit.
+use std::cell::Cell; // [fork] The page's scroll limit.
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
