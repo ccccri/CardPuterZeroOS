@@ -6,7 +6,7 @@
 //!     cargo run -p gh0st-ui --example mockups
 
 use gh0st_ui::snapshot::write_png;
-use gh0st_ui::theme::{PALETTES, Theme};
+use gh0st_ui::theme::{EARNED, PALETTES, Theme};
 use gh0st_ui::widgets::{self, Battery, Net, Status, text_in};
 use gh0st_ui::{Canvas, Rect};
 use std::path::PathBuf;
@@ -34,14 +34,21 @@ const CASES: &[Case] = &[
     ("10-cut-62", "Mint", 62, false, 4, "62%"),
     ("11-cut-44", "Mint", 44, false, 4, "44%"),
     ("12-low-10", "Mint", 10, false, 4, "10% low"),
-    ("13-phantom", "Phantom", 56, true, 4, "56% charging, Phantom"),
+    (
+        "13-phantom",
+        "Phantom",
+        56,
+        true,
+        4,
+        "56% charging, Phantom",
+    ),
 ];
 
 fn main() -> std::io::Result<()> {
     let out = PathBuf::from("mockups/statusbar");
     std::fs::create_dir_all(&out)?;
     for &(name, palette, percent, charging, level, what) in CASES {
-        let Some(p) = PALETTES.iter().find(|p| p.name == palette) else {
+        let Some(p) = PALETTES.iter().chain(EARNED).find(|p| p.name == palette) else {
             return Err(std::io::Error::other(format!("no palette {palette}")));
         };
         let t = Theme::new(*p);
