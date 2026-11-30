@@ -1,119 +1,112 @@
-# Boot: an animation in the accent that opens onto the first screen
+# Boot: M5Stack with Gh0st OS, from the firmware to the lock screen
 
 - **Branch:** `feat/boot-splash`
 - **Every changed line:** [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash)
 - **Based on:** upstream `dev` at `a633047`
-- **State:** built, upstream's checks pass in CI, and **seen booting on one
-  device** (build `b8fd48f`), filmed by the user. One change since: the unit
-  no longer waits for every mount. That one has not been booted
+- **State:** built, upstream's checks pass in CI. The firmware's file is the
+  same bytes as Raspberry Pi's own assembler makes. **This form has not been
+  booted.** An earlier form (a loading animation) was booted and filmed on
+  one device
 
 ## Why
 
-At boot the user saw M5Stack's logo on white flash by. It looked like a
-fault. They asked for an animation seen as early as possible, for at least a
-minimum time, lasting as long as the boot does, with a pleasant way into the
-lock screen. How the boot goes today is measured in
-[the design note](../notes/boot-splash.md).
+The user filmed a boot: about 13 seconds of a blank blue panel after power
+on, then a few seconds of our loading animation. The blank was the problem.
+It does not say whether the device is starting. The animation, which Linux
+can only show once it has the panel, came too late to help, and the user
+called it useless. M5's own image shows a picture from the first moment,
+because its firmware draws it. Raspberry Pi's firmware can now do that for
+anyone.
 
 ## What it does
 
 | | |
 |---|---|
-| ![the loop](../img/boot-loop.png) | The loop: one diamond lit, the three behind fading, one step each 450 ms, in the user's accent |
-| ![lit](../img/boot-out-180.png) | Ready: the four light together (first 180 ms) |
-| ![opening](../img/boot-out-400.png) | They fly apart and a diamond window opens |
-| ![open](../img/boot-out-520.png) | The real lock screen, nearly whole. 720 ms in all |
+| ![still](../img/boot-still.png) | **Firmware**, before Linux: the still picture |
+| ![line](../img/boot-line.png) | **Linux** has the panel: the same picture, and a line runs under it, so the boot is seen to go on |
+| ![mark](../img/boot-out-200.png) | **Shell ready:** the words leave and the mark comes to the middle, taking the accent |
+| ![filled](../img/boot-out-440.png) | Its four diamonds fill |
+| ![open](../img/boot-out-640.png) | They fly apart, and a window opens onto the real lock screen. 860 ms in all |
 
 These are the shell's mockups, drawn by the code that runs.
 
 ## How it was chosen
 
-The user picked the diamonds over a logo with a bar, asked twice for them
-slower and for them to follow the theme's accent, and picked this way out (B)
-from three drawn ones.
+1. Diamonds or a logo with a bar: the diamonds, slower, in the accent.
+2. Three ways out: B, the diamonds opening.
+3. After filming it: a picture from the firmware in place of the loading
+   animation, as a collaboration of the two names. Four layouts and a short
+   firmware intro were drawn. **The user chose the two names side by side.**
+   An intro was left out: the firmware's waits hold up the boot.
 
 ## How it works, and the code
 
-The page for it is written as upstream's own docs are:
-`docs/boot-splash.md` on the branch. It has the handover, the failures, the
-panel and what runs as root.
+`docs/boot-splash.md` on the branch is the page for it, written as upstream's
+docs are.
 
 | File | Change |
 |---|---|
-| `crates/gh0st-ui/src/splash.rs` | new: the loop's frame and the way out, with three tests |
-| `crates/gh0st-ui/src/fb.rs` | `Framebuffer::activate`: a forced `FBIOPUT_VSCREENINFO` |
-| `crates/gh0st-shell/src/splash.rs` | new: the program (`serve`, the panel, the accent) and the shell's end (`hand_over`, `play_out`), with six tests |
-| `crates/gh0st-shell/src/run.rs` | `leave_splash`, called before the first flush |
+| `assets/boot/words.png` | new: the two names and the rule, exported from the approved design. Inter |
+| `crates/gh0st-ui/src/splash.rs` | new: the still picture, the line, the way out. Three tests |
+| `crates/gh0st-ui/src/splash_file.rs` | new: the firmware's file. Two tests, one reads the file back into the picture |
+| `crates/gh0st-ui/src/theme.rs` | the boot screen's two colours |
+| `crates/gh0st-ui/src/fb.rs` | `Framebuffer::activate` |
+| `crates/gh0st-shell/src/splash.rs` | new: Linux's program, `--firmware`, and the shell's end. Seven tests |
+| `crates/gh0st-shell/src/run.rs` | `leave_splash`, before the first flush |
 | `crates/gh0st/src/main.rs` | the `splash` role |
-| `crates/gh0st/tests/splash_sim.rs` | new: both real programs, joined by a socket, under `--sim` |
-| `crates/gh0st-shell/examples/mockups.rs` | four pictures |
-| `packaging/systemd/splash/` | new: the unit, and the drop-in that stands `fb_load` aside |
-| `os/packages/gh0st/stage.sh`, the preset, `units-system.expected` | the image gets both |
+| `crates/gh0st/tests/splash_sim.rs` | new: both real programs under `--sim` |
+| `crates/gh0st-shell/examples/mockups.rs` | five pictures |
+| `packaging/systemd/splash/`, `stage.sh`, the preset, `units-system.expected` | the unit, `fb_load` standing aside, the image |
 
-`scripts/deploy.sh` is **not** changed.
+**Not in the branch yet:** the image doesn't write the firmware's file or its
+`config.txt` line. [splash-test.sh](../tools/splash-test.sh) does both on a
+device. For the image, the file would be made at build time and the line
+added to its `config.txt`. That waits for the first real boot.
+`scripts/deploy.sh` is not changed.
 
-## Cost
+## Made fast on purpose
 
-One frame in 450 ms while the device boots, and nothing after: the program
-exits. The way out is full frames for 720 ms. Not measured on a device: the
-program's memory, its CPU, and what it adds to the boot.
+- **No minimum time.** The earlier form held the shell until 1.8 s of
+  animation had shown. Now the program answers at once.
+- **The way out is 860 ms.** The approved drawing ran 1.15 s; it was
+  tightened to three quarters.
+- **The firmware's waits are 90 ms** where M5's file has 120: the picture's
+  own 35 ms on the wire covers the rest of the panel's 120.
+- **While Linux boots, two rows of 96 pixels** change every 40 ms.
+- **No black frame of ours at the handover:** the first frame is in the
+  framebuffer before the mode is set.
+- The fork's programs are **74 KB (0.4%) larger** than the same build of
+  upstream `dev`, all topics together.
 
-The 1.8 s minimum makes a boot longer whenever the panel comes up less than
-1.8 s before the shell is ready. On the measured boot the gap was about 2.2 s.
+## Checked
 
-## Tests
-
-- Unit tests: the lit diamond goes round; the way out starts as the loop and
-  ends as the next screen; the handover waits its minimum; with no panel the
-  shell is not held; with no shell the program stops; the accent is read
-  from a plain file only
-- One end to end test of the real binary in both roles
-- On one device, as a normal user: the unit file passes
-  `systemd-analyze verify`; the build for the device does the handover under
-  `--sim`; with the old binary installed the drop-in lets the logo show
+- Unit and end to end tests in CI
+- `fork-build` compares our file with `splash_assembler.py` at a pinned
+  commit: the same 109,537 bytes
+- On the device, without root: the file's 15 panel commands are **the same,
+  in order,** as its `/lib/firmware/cardputerzero,st7789v_lcd.bin`; writing
+  the file takes 9 ms; the handover works under `--sim` on its CPU
+- The edit of `config.txt` and its removal, on copies: the file came back
+  byte for byte, and the first copy is kept beside it
 - `apply-patches.sh` puts all four topics on upstream `dev`
-
-## On the device
-
-One boot, with the early panel trial also on, filmed at 24 frames a second.
-
-- The panel lit, so `activate` does its job. The unit ran and exited with
-  success, `fb_load` was skipped by its condition, and no unit failed.
-- The diamonds ran for about 3.9 s, then the way out played whole, onto the
-  real lock screen. The accent was the user's palette (Phantom).
-- **One frame of noise** on the left third of the glass came just before the
-  first diamonds. A likely reading: the camera caught the first transfer as
-  the panel was turned on. Not looked into.
-- **The animation started late.** Its unit started at 8.2 s, as
-  `local-fs.target` waited for the boot partition. The panel was up at about
-  6.55 s (the trial before), `/home` at 5.9 s. The unit now waits for
-  `/home` only.
-
-### The boot may be slower: not settled
-
-| One boot each | Shell started | `sysinit` |
-|---|---|---|
-| Release programs | 11.35 s | 7.54 s |
-| Early panel | 11.94 s | 8.41 s |
-| Early panel and animation | 12.29 s | 8.81 s |
-
-The animation did not hold the shell: its minimum had passed. The way out
-adds 0.72 s before the lock screen. Whether `sysinit` is later because of
-these units or by chance can't be told from single boots. **It needs several
-boots with each setting before this is called done.**
 
 ## Not checked
 
-1. The unit starting earlier, on a real boot.
-2. Boot times over several boots, with and without.
-3. First-boot setup (the animation is meant to stay away) and the image
-   build with the new unit.
-4. Shutdown and restart: nothing new draws there. The white logo is only at
-   boot.
-5. Another palette, and a light one.
+1. **Does the firmware show it?** On this CM0, with this firmware. And how
+   soon after power on.
+2. What the file adds to the firmware's part of the boot.
+3. The handover when Linux's driver resets the panel: expect a short blank.
+4. The image build, first-boot setup, another and a light palette.
+
+## The earlier form, on the device
+
+One boot of the loading animation, build `b8fd48f`, filmed at 24 frames a
+second: our program lit the panel, so `activate` works, `fb_load` stayed
+aside, and the way out played whole onto the lock screen. One frame of noise
+showed as the panel was turned on. The unit started late, at 8.2 s, as it
+waited for every mount; it now waits for `/home` alone.
 
 ## To take only this
 
-The branch stands alone on `dev`. It touches no other topic's lines, but
-`run.rs` is also changed by the hold popup: the four apply in the order in
-`topics.list`.
+The branch stands alone on `dev`. `run.rs` is also changed by the hold popup:
+the four apply in the order of `topics.list`.

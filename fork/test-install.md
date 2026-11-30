@@ -72,37 +72,33 @@ first backup, rollback gave back identical programs, and the damaged file
 stopped the install with nothing changed. **The real install with root ran on one device
 on 2026-11-30 and worked.** The rollback has not been run with root.
 
-## The boot, in two trials
+## The boot trial
 
-Do them one at a time, each with its own reboot, so a fault points at one
-thing. Keep SSH on and the device charged. Each script's head says how to get
-back without a network.
-
-### 1. The panel earlier
-
-Needs no new programs. `early-panel.sh` adds one unit.
+One command installs the programs, the boot screen (the firmware's picture
+and Linux's part) and the speed change. Keep SSH on, the device charged, and
+**a card reader at hand**: this is the first trial that changes what the
+firmware does.
 
 ```sh
-sh early-panel.sh measure
+cd ~/gh0st-fork-test && sh boot-trial.sh check
 ```
 
 ```sh
-sudo sh early-panel.sh on && sudo reboot
+cd ~/gh0st-fork-test && sudo sh boot-trial.sh on && sudo reboot
 ```
 
-Measure again and compare. Check the keys, the brightness and the sound. To
-undo: `sudo sh early-panel.sh off && sudo reboot`.
-
-### 2. The animation
-
-First install a build that holds `feat/boot-splash` (above), then:
+To boot as the release does again (the new programs stay):
 
 ```sh
-cd ~/gh0st-fork-test && sudo sh splash-test.sh on && sudo reboot
+cd ~/gh0st-fork-test && sudo sh boot-trial.sh off && sudo reboot
 ```
 
-To undo: `cd ~/gh0st-fork-test && sudo sh splash-test.sh off && sudo reboot`.
-A rollback of the programs also brings the logo back, as the old binary does
-not answer the drop-in's question; run `splash-test.sh off` as well, or the
-unit fails once at each boot.
+**If it does not boot, or SSH does not answer:** put the card in a computer.
+On the boot partition, delete the line `splash_screen=gh0st-splash.bin` from
+`config.txt` (the file from before is beside it as
+`config.txt.gh0st-backup`). If Linux is the trouble, add to the one line of
+`cmdline.txt`: `systemd.mask=gh0st-splash.service`.
 
+Each part has its own script with the same `on` and `off`:
+`splash-test.sh` and `boot-speed.sh`. `early-panel.sh` is the earlier trial
+([boot-speed.md](notes/boot-speed.md)).

@@ -1,6 +1,7 @@
 # Boot splash: how the boot goes, and a design
 
-**The note the work started from.** It is built now:
+**The note the work started from.** What followed is further down, and the
+result is built:
 [the change page](../changes/boot-splash.md) says what was done and what is
 not tried. Where they differ, the code is right. Two things changed in the
 building:
