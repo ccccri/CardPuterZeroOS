@@ -13,6 +13,7 @@ a `Co-Authored-By` line.
 | `dev` | A copy of upstream `dev`. No work of ours goes in directly |
 | `main` | Upstream `main`, plus this folder and `.github/workflows/fork-build.yml` |
 | `feat/<topic>`, `fix/<topic>` | One topic each, branched from `dev` |
+| `device` | `dev` with the topics to try on a device merged in. Nothing is written here directly |
 
 A topic branch holds only its own change, so a pull request to upstream `dev`
 carries nothing that is only for this fork.
