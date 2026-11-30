@@ -252,8 +252,9 @@ mod tests {
         assert!(lit(&c, Rect::new(30, 70, 110, 30)), "M5Stack");
         assert!(lit(&c, Rect::new(195, 70, 95, 30)), "Gh0st OS");
         assert!(!lit(&c, Rect::new(0, 120, 320, 50)), "below");
-        // The mark's top diamond: a lit edge round an unlit middle.
-        let (x, y) = (180, 85 - 6);
+        // The mark's top diamond: a lit edge round an unlit middle, a pixel
+        // or two wide at this size, at (180.8, 78.75).
+        let (x, y) = (180, 78);
         assert_eq!(c.get(x, y), PANEL_OFF, "hollow");
         assert!(lit(&c, Rect::new(x - 4, y - 4, 9, 9)));
     }
