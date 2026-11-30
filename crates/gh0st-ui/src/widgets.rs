@@ -687,7 +687,7 @@ fn chip_on(c: &mut Canvas, t: &Theme, cx: i32, top: i32, ch: &Chip, w: i32, shad
         let track = Rect::new(cx - w / 2, foot - bar_h, w, bar_h);
         c.fill(track, k.border);
         let done = w * pc.min(100) as i32 / 100;
-        c.fill(Rect::new(track.x, track.y, done, bar_h), bar);
+        c.fill(Rect::new(track.x, track.y, done, bar_h), bar); // [fork]
         return;
     }
     c.fill(Rect::new(cx - bw / 2, foot - bar_h, bw, bar_h), bar);
