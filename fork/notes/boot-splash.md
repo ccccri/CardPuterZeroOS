@@ -17,6 +17,44 @@ building:
 Baseline for the early trial, 2026-11-30: `fb_load` done at 9.19 s, the shell
 at 11.35 s, startup 11.29 s.
 
+### The early trial, first boot
+
+One boot with `early-panel.sh` on and the old programs, 2026-11-30:
+
+| | Before | With the unit |
+|---|---|---|
+| `fb_load` done | 9.19 s | **7.49 s** |
+| shell started | 11.35 s | 11.94 s |
+| startup finished | 11.29 s | 11.87 s |
+
+No unit failed, and the cards kept their numbers. **One boot each: not enough
+to say the shell got slower, or how much of the gain holds.** The unit's start
+time read as 8.07 s, after `fb_load` was done. It had no `RemainAfterExit`, so
+the likely reading is that systemd started it a second time. That was not
+confirmed from the system journal, which needs root. The script now keeps the
+unit active.
+
+The user filmed that boot. Times are the video's, and were matched to the
+kernel's by taking the lock screen's first frame (19.83 s) as the shell's
+start plus a little. That match is an estimate, good to about half a second.
+
+| Video | On the panel |
+|---|---|
+| about 2 s | power switch |
+| 3.17 s | the backlight lights: a plain dark blue field |
+| 14.60 to 14.97 s | black for 0.37 s: the panel is set up (about 7.1 to 7.5 s of the kernel) |
+| 14.97 to 19.8 s | the plain field again |
+| 19.83 s | the lock screen |
+
+**M5's logo is not seen in any frame** (every frame was compared). So on that
+boot `fb_load` showed nothing that lasted. A likely reason, not checked: it
+closes at once, and the empty framebuffer comes back over its picture.
+
+What it means for the animation: from the panel's setup to the lock screen
+there were about **4.9 s**. The blank before that, some 11 s from the
+backlight, is firmware and early kernel, which a program of ours cannot draw
+in.
+
 ## What the user wants
 
 - No white M5Stack screen that flashes by and looks like a bug.

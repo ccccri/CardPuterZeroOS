@@ -44,8 +44,11 @@ DefaultDependencies=no
 ConditionVirtualization=!container
 
 # Not a oneshot: nothing waits for it, so a slow probe delays nothing else.
+# It stays "active" once done: otherwise systemd starts it again when a later
+# job pulls in sysinit.target, and measure shows that second start.
 [Service]
 Type=exec
+RemainAfterExit=yes
 ExecStart=/usr/sbin/modprobe -a $modules
 
 [Install]
