@@ -1193,6 +1193,12 @@ pub fn on_tint(tint: Color) -> Color {
 /// The panel while the screen is off. With M5's backlight driver the LED
 /// never goes fully out, so this is what shows, on every palette.
 pub const PANEL_OFF: Color = crate::color::rgb(0, 0, 0);
+// [fork begin] The boot screen's, the same in every palette: the firmware
+// shows the picture before any config can be read.
+pub const BOOT_WHITE: Color = crate::color::rgb(0xf4, 0xf4, 0xf4);
+/// The track of the line that runs while Linux boots.
+pub const BOOT_TRACK: Color = crate::color::rgb(0x22, 0x24, 0x27);
+// [fork end]
 
 /// Marks over a photo or a video: light ink on a dark plate on every
 /// palette, since the picture's colours are its own.

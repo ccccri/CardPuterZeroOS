@@ -1,12 +1,13 @@
-# [fork] The boot animation (docs/boot-splash.md). It draws from the moment
-# the panel exists until the shell says its first frame is ready, then exits.
+# [fork] Linux's part of the boot screen (docs/boot-splash.md). It draws the
+# firmware's picture again as soon as the panel exists, runs a line under it
+# until the shell says its first frame is ready, then exits.
 [Unit]
-Description=Boot animation
+Description=Boot screen
 DefaultDependencies=no
 # Only /home, for the palette's name. Not local-fs.target: that waits for
 # every mount, the boot partition too, long after the panel is up.
 RequiresMountsFor=/home
-# First-boot setup draws by itself and says nothing to us: no animation then.
+# First-boot setup draws by itself and says nothing to us: no boot screen then.
 ConditionPathExists=!/var/lib/gh0st/setup
 ConditionVirtualization=!container
 Conflicts=shutdown.target

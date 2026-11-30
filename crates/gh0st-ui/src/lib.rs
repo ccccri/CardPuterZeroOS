@@ -13,8 +13,9 @@ pub mod image;
 pub mod lint;
 pub mod qr;
 pub mod snapshot;
-// [fork] The boot animation's pictures.
+// [fork] The boot screen's pictures, and the file the firmware shows.
 pub mod splash;
+pub mod splash_file;
 pub mod theme;
 pub mod wallpaper;
 pub mod widgets;

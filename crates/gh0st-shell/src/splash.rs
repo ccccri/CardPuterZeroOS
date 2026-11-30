@@ -1,19 +1,23 @@
-//! [fork] New file. The boot animation, `gh0st splash`, and the handover to
-//! the shell (docs/boot-splash.md).
+//! [fork] New file. Linux's part of the boot screen, `gh0st splash`, and the
+//! handover to the shell (docs/boot-splash.md).
 //!
-//! The program draws from the moment the panel exists. It does not guess how
-//! long the boot is: the shell says when its first frame is ready, and plays
-//! the way out itself, since it has that frame's pixels.
+//! The program draws the picture the firmware showed as soon as the panel
+//! exists, and runs a line under it. It does not guess how long the boot is:
+//! the shell says when its first frame is ready, and plays the way out
+//! itself, since it has that frame's pixels. Nothing holds the shell back.
 //!
-//! On the socket the shell writes `ready` and reads `done <step>`, the step
-//! on the glass, or `done -` if nothing was drawn. The program stops drawing
+//! On the socket the shell writes `ready` and reads `done <ms>`, how long the
+//! line had run, or `done -` if nothing was drawn. The program stops drawing
 //! before it answers.
+//!
+//! `--firmware FILE` writes the still picture as the file the firmware shows.
 
 use gh0st_core::{config, rt};
 use gh0st_ui::display::{Display, Frames};
 use gh0st_ui::fb::Framebuffer;
-use gh0st_ui::splash::{MIN_MS, OUT_MS, STEP_MS, frame, reveal};
-use gh0st_ui::theme::{self, PANEL_OFF};
+use gh0st_ui::splash::{Art, LINE, LINE_STEP_MS, OUT_MS, line, reveal, still};
+use gh0st_ui::splash_file;
+use gh0st_ui::theme;
 use gh0st_ui::{Canvas, Color};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
@@ -25,29 +29,18 @@ use std::time::Duration;
 pub const SOCKET: &str = "/run/gh0st-splash/sock";
 /// Another socket: how a test or a sim reaches the program.
 pub const SOCKET_ENV: &str = "GH0ST_SPLASH_SOCK";
-/// How long the shell waits for the answer: the least the animation shows,
-/// and room. Past this it draws as if there were no animation.
-const REPLY_MS: u64 = MIN_MS + 1_500;
+/// How long the shell waits for the answer, which comes at once. Past this
+/// it draws as if there were no boot screen.
+const REPLY_MS: u64 = 1_000;
 /// How long the panel is looked for again while it is missing. Only until it
 /// appears, and only at boot.
 const LOOK_MS: u64 = 50;
 /// The longest line read from the socket.
 const LINE_MAX: usize = 32;
 
-/// How long things may take. The tests shorten them.
-#[derive(Clone, Copy)]
-pub struct Limits {
-    /// The least the animation shows, from its first frame.
-    pub min_ms: u64,
-    /// With no word by then, it stops moving and leaves the screen be, so a
-    /// boot that hangs does not hide behind an animation.
-    pub max_ms: u64,
-}
-
-pub const LIMITS: Limits = Limits {
-    min_ms: MIN_MS,
-    max_ms: 30_000,
-};
+/// With no word from a shell by then, the line stops and the picture stays,
+/// so a boot that hangs does not hide behind a moving one.
+pub const MAX_MS: u64 = 30_000;
 
 /// Where the shell looks for the animation. A sim only when told.
 pub fn socket(sim: bool) -> Option<PathBuf> {
@@ -58,10 +51,10 @@ pub fn socket(sim: bool) -> Option<PathBuf> {
     }
 }
 
-/// The shell's end: says it is ready and waits for the animation to stop.
-/// The step it left on the glass, or None: no animation, nothing was drawn,
-/// or no answer in time.
-pub fn hand_over(path: &Path) -> Option<u32> {
+/// The shell's end: says it is ready and waits for the program to stop. How
+/// long the line it left on the glass had run, or None: no program, nothing
+/// was drawn, or no answer in time.
+pub fn hand_over(path: &Path) -> Option<u64> {
     let mut s = UnixStream::connect(path).ok()?;
     s.set_read_timeout(Some(Duration::from_millis(REPLY_MS)))
         .ok()?;
@@ -73,10 +66,11 @@ pub fn hand_over(path: &Path) -> Option<u32> {
     line.trim().strip_prefix("done ")?.parse().ok()
 }
 
-/// Plays the way out from the loop's step `step` onto `next`, a frame as
-/// fast as the panel takes them. `next` itself is not flushed: the caller's
-/// next flush does that.
-pub fn play_out(display: &mut dyn Display, next: &Canvas, accent: Color, step: u32) {
+/// Plays the way out from the boot screen onto `next`, a frame as fast as
+/// the panel takes them. `next` itself is not flushed: the caller's next
+/// flush does that.
+pub fn play_out(display: &mut dyn Display, next: &Canvas, accent: Color, line_ms: u64) {
+    let art = Art::load();
     let mut c = Canvas::new(next.width(), next.height());
     let start = rt::now_ms();
     loop {
@@ -84,7 +78,7 @@ pub fn play_out(display: &mut dyn Display, next: &Canvas, accent: Color, step: u
         if t >= OUT_MS {
             return;
         }
-        reveal(&mut c, next, accent, step, t);
+        reveal(&mut c, &art, next, accent, line_ms, t);
         display.flush(&c, c.bounds());
         if !display.present() {
             std::thread::sleep(Duration::from_millis(30));
@@ -125,39 +119,49 @@ impl Caller {
     }
 }
 
-/// The animation on the glass.
+/// The boot screen on the glass.
 struct Shown {
     display: Box<dyn Display>,
     canvas: Canvas,
     accent: Color,
     /// When the first frame went out.
     since: u64,
-    /// Steps gone by since then.
+    /// Moves of the line gone by since then.
     step: u64,
 }
 
-/// Draws the animation until a caller on `listener` is ready, or too long
+/// The first frame: the firmware's picture, and the line before it starts.
+fn first_frame(c: &mut Canvas, art: &Art, accent: Color) {
+    still(c, art);
+    line(c, accent, 0, 255);
+}
+
+/// Draws the boot screen until a caller on `listener` is ready, or too long
 /// has passed. `open` gives the panel once there is one.
 pub fn serve(
     listener: &UnixListener,
     mut open: impl FnMut() -> Option<(Box<dyn Display>, Canvas)>,
     accent: impl Fn() -> Color,
-    limits: Limits,
+    max_ms: u64,
 ) -> std::io::Result<()> {
     listener.set_nonblocking(true)?;
+    let art = Art::load();
     let start = rt::now_ms();
-    let end = start + limits.max_ms;
+    let end = start + max_ms;
     let mut shown: Option<Shown> = None;
     let mut caller: Option<Caller> = None;
     let mut ready: Option<UnixStream> = None;
     loop {
         let now = rt::now_ms();
         match &mut shown {
-            None => {
+            // A shell that is ready first gets no picture drawn over it.
+            None if ready.is_none() => {
                 if let Some((mut display, mut canvas)) = open() {
                     let accent = accent();
-                    frame(&mut canvas, accent, 0);
-                    display.flush_all(&canvas);
+                    first_frame(&mut canvas, &art, accent);
+                    // A real panel holds this already (`open_panel`), so
+                    // nothing is sent twice.
+                    display.flush(&canvas, canvas.bounds());
                     shown = Some(Shown {
                         display,
                         canvas,
@@ -167,45 +171,35 @@ pub fn serve(
                     });
                 }
             }
+            None => {}
             Some(on) => {
-                let due = now.saturating_sub(on.since) / STEP_MS;
-                if due != on.step {
+                let due = now.saturating_sub(on.since) / LINE_STEP_MS;
+                if due != on.step && ready.is_none() {
                     on.step = due;
-                    frame(&mut on.canvas, on.accent, (due % 4) as u32);
-                    on.display.flush(&on.canvas, on.canvas.bounds());
+                    line(&mut on.canvas, on.accent, due * LINE_STEP_MS, 255);
+                    on.display.flush(&on.canvas, LINE);
                 }
             }
         }
         if let Some(s) = &mut ready {
             let answer = match &shown {
-                // Nothing on the glass: no minimum to keep.
-                None => Some("done -\n".to_string()),
-                Some(on) => {
-                    (now >= on.since + limits.min_ms).then(|| format!("done {}\n", on.step % 4))
-                }
+                None => "done -\n".to_string(),
+                Some(on) => format!("done {}\n", on.step * LINE_STEP_MS),
             };
-            if let Some(a) = answer {
-                // A shell that left already draws without us.
-                let _ = s.write_all(a.as_bytes());
-                return Ok(());
-            }
+            // A shell that left already draws without us.
+            let _ = s.write_all(answer.as_bytes());
+            return Ok(());
         }
         if now >= end {
             if let Some(on) = &mut shown {
-                still(&mut on.canvas, on.accent);
+                still(&mut on.canvas, &art);
                 on.display.flush(&on.canvas, on.canvas.bounds());
             }
             return Ok(());
         }
         let next = match &shown {
             None => now + LOOK_MS,
-            Some(on) => {
-                let turn = on.since + (on.step + 1) * STEP_MS;
-                match ready {
-                    Some(_) => turn.min(on.since + limits.min_ms),
-                    None => turn,
-                }
-            }
+            Some(on) => on.since + (on.step + 1) * LINE_STEP_MS,
         };
         let mut fds = vec![rt::pollfd(listener.as_raw_fd())];
         if let Some(c) = &caller {
@@ -232,11 +226,6 @@ pub fn serve(
     }
 }
 
-/// What stays if the boot never ends: the four, all dim, not moving.
-fn still(c: &mut Canvas, accent: Color) {
-    frame(c, gh0st_ui::color::mix(PANEL_OFF, accent, 96), 0);
-}
-
 /// The panel's framebuffer, once the kernel lists it. By name, as udev's
 /// `/dev/fb_lcd` may not exist this early.
 fn panel_path(fb_list: &str) -> Option<PathBuf> {
@@ -247,16 +236,22 @@ fn panel_path(fb_list: &str) -> Option<PathBuf> {
     Some(format!("/dev/fb{n}").into())
 }
 
+/// The real panel, already showing the first frame. The frame goes into the
+/// framebuffer before the mode is set: setting it turns the panel on and
+/// sends what the framebuffer holds, so the firmware's picture is followed by
+/// the same picture, not by black.
 fn open_panel() -> Option<(Box<dyn Display>, Canvas)> {
     let path = match std::env::var_os("LV_LINUX_FBDEV_DEVICE") {
         Some(p) => p.into(),
         None => panel_path(&std::fs::read_to_string("/proc/fb").ok()?)?,
     };
     let mut fb = Framebuffer::open(&path).ok()?;
+    let mut canvas = Canvas::new(fb.width, fb.height);
+    first_frame(&mut canvas, &Art::load(), user_accent());
+    fb.flush_all(&canvas);
     if let Err(e) = fb.activate() {
         eprintln!("gh0st splash: set the mode: {e}");
     }
-    let canvas = Canvas::new(fb.width, fb.height);
     Some((Box::new(fb), canvas))
 }
 
@@ -312,14 +307,40 @@ fn listen(path: &Path) -> std::io::Result<UnixListener> {
     Ok(l)
 }
 
+/// Writes the still picture for the firmware, as its file or, with
+/// `source`, as the text the format's own assembler reads.
+fn write_firmware(path: &Path, source: bool) -> std::io::Result<()> {
+    let mut picture = Canvas::new(320, 170);
+    still(&mut picture, &Art::load());
+    let steps = splash_file::steps(&picture);
+    let bytes = match source {
+        true => splash_file::source(&steps).into_bytes(),
+        false => splash_file::binary(&steps),
+    };
+    std::fs::write(path, bytes)
+}
+
 pub fn main(args: &[String]) -> i32 {
+    if let [flag, path] = args {
+        if flag == "--firmware" || flag == "--firmware-source" {
+            return match write_firmware(Path::new(path), flag == "--firmware-source") {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("gh0st splash: {path}: {e}");
+                    1
+                }
+            };
+        }
+    }
     let sim = match args {
         [] => None,
         // How the boot's units ask whether this binary has the animation.
         [flag] if flag == "--probe" => return 0,
         [flag, dir] if flag == "--sim" => Some(PathBuf::from(dir)),
         _ => {
-            eprintln!("usage: gh0st splash [--probe | --sim DIR]");
+            eprintln!(
+                "usage: gh0st splash [--probe | --sim DIR | --firmware FILE | --firmware-source FILE]"
+            );
             return 2;
         }
     };
@@ -344,9 +365,9 @@ pub fn main(args: &[String]) -> i32 {
                 Some((Box::new(frames) as Box<dyn Display>, Canvas::new(320, 170)))
             },
             user_accent,
-            LIMITS,
+            MAX_MS,
         ),
-        None => serve(&listener, open_panel, user_accent, LIMITS),
+        None => serve(&listener, open_panel, user_accent, MAX_MS),
     };
     let _ = std::fs::remove_file(&path);
     match done {
@@ -370,7 +391,7 @@ mod tests {
     }
 
     /// The program on its own thread, drawing into PNGs.
-    fn run(d: &Path, panel: bool, limits: Limits) -> std::thread::JoinHandle<()> {
+    fn run(d: &Path, panel: bool, max_ms: u64) -> std::thread::JoinHandle<()> {
         let listener = listen(&d.join("sock")).unwrap();
         let frames = d.join("frames");
         std::thread::spawn(move || {
@@ -381,7 +402,7 @@ mod tests {
                 let f = Frames::new(frames.clone(), 320, 170).ok()?;
                 Some((Box::new(f) as Box<dyn Display>, Canvas::new(320, 170)))
             };
-            serve(&listener, open, || theme::MINT.accent, limits).unwrap();
+            serve(&listener, open, || theme::MINT.accent, max_ms).unwrap();
         })
     }
 
@@ -390,31 +411,27 @@ mod tests {
     }
 
     #[test]
-    fn a_ready_shell_waits_for_the_least_it_shows() {
-        let d = dir("min");
-        let limits = Limits {
-            min_ms: 1_000,
-            max_ms: 10_000,
-        };
+    fn a_ready_shell_is_answered_at_once() {
+        let d = dir("ready");
+        let program = run(&d, true, 10_000);
+        std::thread::sleep(Duration::from_millis(500));
         let t = rt::now_ms();
-        let program = run(&d, true, limits);
-        let step = hand_over(&d.join("sock"));
-        let took = rt::now_ms() - t;
+        let line_ms = hand_over(&d.join("sock"));
+        assert!(rt::now_ms() - t < 300);
         program.join().unwrap();
-        assert!(took >= 1_000, "{took} ms");
-        // Steps change every 450 ms: two or more by then.
-        assert!(matches!(step, Some(2 | 3)), "{step:?}");
-        assert!(count(&d) >= 3, "{} frames", count(&d));
+        // The line ran meanwhile, one frame a move.
+        assert!(line_ms.is_some_and(|ms| ms >= 200), "{line_ms:?}");
+        assert!(count(&d) >= 5, "{} frames", count(&d));
         std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
     fn with_no_panel_yet_the_shell_is_not_held() {
         let d = dir("dark");
-        let program = run(&d, false, LIMITS);
+        let program = run(&d, false, MAX_MS);
         let t = rt::now_ms();
         assert_eq!(hand_over(&d.join("sock")), None);
-        assert!(rt::now_ms() - t < MIN_MS);
+        assert!(rt::now_ms() - t < 300);
         program.join().unwrap();
         assert_eq!(count(&d), 0);
         std::fs::remove_dir_all(d).unwrap();
@@ -423,17 +440,31 @@ mod tests {
     #[test]
     fn with_no_word_it_stops_by_itself() {
         let d = dir("max");
-        let limits = Limits {
-            min_ms: 100,
-            max_ms: 700,
-        };
         // A caller that says something else changes nothing.
-        let program = run(&d, true, limits);
+        let program = run(&d, true, 400);
         let mut other = UnixStream::connect(d.join("sock")).unwrap();
         other.write_all(b"stop\n").unwrap();
+        let t = rt::now_ms();
         program.join().unwrap();
-        // The first step, the second, and the still picture.
-        assert_eq!(count(&d), 3);
+        assert!(rt::now_ms() - t < 2_000);
+        assert!(count(&d) >= 2);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_firmware_file_is_written_where_asked() {
+        let d = dir("firmware");
+        let file = d.join("splash.bin");
+        let args = ["--firmware".to_string(), file.display().to_string()];
+        assert_eq!(main(&args), 0);
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(bytes.starts_with(b"SPLASH ASM"));
+        // The picture, two bytes a pixel, and the commands around it.
+        assert!(
+            bytes.len() > 108_800 && bytes.len() < 111_000,
+            "{}",
+            bytes.len()
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 

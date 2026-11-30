@@ -106,8 +106,8 @@ are in `docs/hardware-facts.md`.
   must add.
 - `docs/store.md`: the Store, its signed catalog, what the signature does
   not cover, the engine and the screens.
-- `docs/boot-splash.md`: the boot animation, `gh0st splash`, and how it hands
-  the panel to the shell.
+- `docs/boot-splash.md`: the boot screen, from the firmware through
+  `gh0st splash` to the shell.
 - `docs/setup.md`: first-boot setup, the steps and how it hands over to the
   shell.
 - `docs/camera.md`: the camera, its quality ceiling, the helper protocol

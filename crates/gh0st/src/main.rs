@@ -42,7 +42,7 @@ fn main() {
     match program.as_str() {
         "--version" | "version" => println!("gh0st {}", env!("CARGO_PKG_VERSION")),
         "shell" | "gh0st-shell" => std::process::exit(gh0st_shell::run::main(&text(args))),
-        // [fork] The boot animation, a system unit (docs/boot-splash.md).
+        // [fork] The boot screen, a system unit (docs/boot-splash.md).
         "splash" => std::process::exit(gh0st_shell::splash::main(&text(args))),
         "helper" | "gh0st-helper" => std::process::exit(helper::main(&text(args))),
         "gh0st-askpass" => std::process::exit(askpass::main(&text(args))),

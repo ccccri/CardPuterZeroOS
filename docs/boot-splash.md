@@ -1,63 +1,101 @@
-# The boot animation
+# The boot screen
 
-Four diamonds in the theme's accent, one lit and the others fading behind it,
-one step every 450 ms. When the first screen is ready they light together,
-fly apart, and a diamond shaped window opens onto it (720 ms).
+"M5Stack | Gh0st OS" in white on black, from the start of the boot until the
+lock screen.
+
+| Stage | Who draws | What shows |
+|---|---|---|
+| Before Linux | the Raspberry Pi firmware | the still picture |
+| Linux has the panel | `gh0st splash` | the same picture, and a short line running under it |
+| The shell is ready | the shell | the words leave, the mark moves to the middle, fills in the accent, and its four diamonds fly apart as a window onto the first screen (860 ms) |
 
 It takes the place of the logo `fb_load` draws, which is on white.
 
-**Seen on one CardputerZero**, filmed: the panel lit, the diamonds ran and
-the way out opened onto the lock screen. One frame of noise showed on part of
-the glass just before the first diamonds, as the panel was turned on. First
-boot, setup and the image build are not tried.
+**The firmware stage is not yet tried on a device.** The two Linux stages
+were seen on one CardputerZero in an earlier form (a loading animation), which
+is how the panel turned out to light from our own program.
 
 ## Pieces
 
 | Piece | Where |
 |---|---|
 | The pictures | `crates/gh0st-ui/src/splash.rs` |
-| The program, and the shell's end of the handover | `crates/gh0st-shell/src/splash.rs` |
+| The words, as designed | `assets/boot/words.png` (Inter, SIL OFL, as the rest) |
+| The firmware's file | `crates/gh0st-ui/src/splash_file.rs` |
+| Linux's program, and the shell's end | `crates/gh0st-shell/src/splash.rs` |
 | The shell's call, before its first flush | `leave_splash` in `crates/gh0st-shell/src/run.rs` |
 | The unit | `packaging/systemd/splash/gh0st-splash.service` |
 | `fb_load` standing aside | `packaging/systemd/splash/fb_load-gh0st-splash.conf` |
 
-## The handover
+## The firmware stage
 
-The animation does not guess how long the boot is.
+Raspberry Pi's firmware can send a list of bytes to a panel before Linux
+starts: `splash_screen=<file>` in `config.txt`, a file in the
+[splashasm](https://github.com/raspberrypi/utils/tree/master/splashasm)
+format. It can set up a bus, send bytes and wait. It has no loop, and a wait
+holds the boot up, so it shows a still picture.
+
+```sh
+gh0st splash --firmware /boot/firmware/gh0st-splash.bin
+```
+
+writes the file with the same code that draws Linux's first frame, so the two
+are the same to the pixel. `--firmware-source` writes the same steps as text
+for the format's own assembler, which must give the same bytes.
+
+- The panel's init commands are those of M5's
+  `cardputerzero,st7789v_lcd.bin`, which Linux's driver sends.
+- The picture is sent before the glass is turned on, so the noise the panel's
+  memory holds at power on is not seen. That also lets M5's 120 ms wait after
+  sleep out be 90 ms of waiting and the picture's 35 ms on the wire.
+- The format is written as **version 1**, its first, so a firmware older than
+  the newer versions reads it.
+- About 110 KB on the boot partition. What it adds to the boot is not
+  measured.
+- The picture is white only: the user's palette can't be read that early.
+
+**Not known until tried:** whether the firmware on a CM0 shows it, and how
+soon after power on.
+
+**If the boot goes wrong:** the boot partition is FAT. Take the
+`splash_screen=` line out of `config.txt` on any computer.
+
+## The handover from the firmware
+
+Linux's panel driver resets the panel when the mode is first set, so a short
+blank is expected there. To keep it short, `gh0st splash` writes its first
+frame into the framebuffer **before** it sets the mode (`Framebuffer::
+activate`): setting the mode sends what the framebuffer holds. With no fbcon
+(`fbcon=map:off`), nothing else sets the mode once `fb_load` stands aside.
+
+## The handover to the shell
+
+The program does not guess how long the boot is.
 
 1. `gh0st splash` binds `/run/gh0st-splash/sock`, then waits for the panel.
 2. The shell draws its first frame into its canvas, connects, and writes
    `ready`. It has not flushed it yet.
-3. The animation waits until it has shown for 1.8 s, one turn, stops drawing,
-   answers `done <step>` and exits.
-4. The shell plays the way out from that step onto its own frame, then
-   flushes the frame. With animations off in the config it only flushes.
+3. The program stops drawing, answers `done <ms>`, how long the line had run,
+   and exits. **There is no minimum time**: the shell is never held.
+4. The shell plays the way out onto its own frame, then flushes the frame.
+   With animations off in the config it only flushes.
 
-So the animation shows for the later of "the shell is ready" and 1.8 s, and
-then the way out. The 1.8 s can make the boot longer when the panel comes up
-late. It is `MIN_MS`, one number.
+The way out is 860 ms between the shell being ready and the first screen. It
+is `OUT_MS`.
 
 ## When something is off
 
 | Case | What happens |
 |---|---|
-| No animation running, or a shell restarted later | no socket, the shell draws at once |
+| No program running, or a shell restarted later | no socket, the shell draws at once |
 | The shell is ready before the panel | the answer is `done -`, nothing is drawn over it |
-| No answer in 3.3 s | the shell draws as if there were none |
-| No shell in 30 s | the four stop, dim, and the program exits |
-| First-boot setup is due | no animation, `fb_load` draws the logo as before |
+| No answer in 1 s | the shell draws as if there were none |
+| No shell in 30 s | the line stops, the picture stays, the program exits |
+| First-boot setup is due | no boot screen from Linux, `fb_load` draws the logo as before |
 | An older `gh0st` binary, or the unit disabled | `fb_load` draws the logo as before |
 
-## The panel
-
-With no fbcon (`fbcon=map:off`), writes to the framebuffer reach the glass
-only once something has set the mode, which `fb_load` did through DRM. The
-program asks for it with a forced `FBIOPUT_VSCREENINFO` (`Framebuffer::
-activate`). On the one device tried, that lit the panel. If a screen stays
-dark until the shell draws, this is where to look.
-
-The panel is found by its name in `/proc/fb`, as `/dev/fb_lcd` is udev's and
-may not exist yet.
+An older binary also can't write the firmware's file, but one already written
+keeps showing.
 
 ## Root
 
@@ -67,10 +105,11 @@ file is the user's, so it is untrusted: a link is not followed, only a plain
 file up to 64 KiB is read, and nothing leaves it but a name looked up among
 the built-in palettes. A custom palette file gives Mint.
 
-The socket takes any local caller. All a caller can do is end the animation.
+The socket takes any local caller. All a caller can do is end the boot screen.
 
-## Rules it bends
+## Cost, and the rules it bends
 
-The project allows no timer that runs while idle. This one draws one frame in
-450 ms and looks for the panel every 50 ms until it appears. Both end with
-the boot.
+While Linux boots, the line redraws two rows of 96 pixels every 40 ms, and
+the program looks for the panel every 50 ms until it appears. Both end with
+the boot. The project allows no timer that runs while idle: these run only
+while the device starts.
