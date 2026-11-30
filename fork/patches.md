@@ -55,7 +55,8 @@ On 2026-11-30 the release is 0.5.2, and the patches were written on upstream
 `dev` seven commits later. Tried by hand, `feat/status-bar` and
 `feat/hold-popup` apply to 0.5.2, and **`feat/store` clashes in
 `crates/gh0st/src/helper.rs`**, which upstream changed after the release. The
-next release that holds those commits turns the `release` target on.
+next release that holds those commits turns the `release` target on. The trial
+stopped there, so `feat/boot-splash` has not been tried on 0.5.2.
 
 ## When it fails
 

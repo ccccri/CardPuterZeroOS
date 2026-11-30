@@ -9,13 +9,14 @@ after it). Nothing has been sent upstream. No pull request is open.
 
 | Topic | Page | Every changed line | State |
 |---|---|---|---|
+| Boot: an animation that opens onto the first screen | [boot-splash.md](changes/boot-splash.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash) | CI passed. **Never seen on a panel** |
 | Store: app page, screenshots ahead, system apps | [store.md](changes/store.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store) | CI passed. Pages used on one device. Root side never run on real apt |
 | UI: hold popup | [hold-popup.md](changes/hold-popup.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup) | CI passed. Approved running on one device |
 | UI: battery and Wi-Fi in the top bar | [status-bar.md](changes/status-bar.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar) | CI passed. Approved running on one device |
 
-## The three together
+## All together
 
-- **Branch:** `device`, upstream `dev` with the three topics merged. No work
+- **Branch:** `device`, upstream `dev` with the topics merged. No work
   of its own. [Compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...device)
 - **Tested:** `4d1f372` was installed on one device with the trial installer
   and used. Later heads: see the latest `ci` and `fork-build` runs of

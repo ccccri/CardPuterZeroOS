@@ -71,3 +71,38 @@ damaged file. The four names stayed one file, the second install kept the
 first backup, rollback gave back identical programs, and the damaged file
 stopped the install with nothing changed. **The real install with root ran on one device
 on 2026-11-30 and worked.** The rollback has not been run with root.
+
+## The boot, in two trials
+
+Do them one at a time, each with its own reboot, so a fault points at one
+thing. Keep SSH on and the device charged. Each script's head says how to get
+back without a network.
+
+### 1. The panel earlier
+
+Needs no new programs. `early-panel.sh` adds one unit.
+
+```sh
+sh early-panel.sh measure
+```
+
+```sh
+sudo sh early-panel.sh on && sudo reboot
+```
+
+Measure again and compare. Check the keys, the brightness and the sound. To
+undo: `sudo sh early-panel.sh off && sudo reboot`.
+
+### 2. The animation
+
+First install a build that holds `feat/boot-splash` (above), then:
+
+```sh
+cd ~/gh0st-fork-test && sudo sh splash-test.sh on && sudo reboot
+```
+
+To undo: `cd ~/gh0st-fork-test && sudo sh splash-test.sh off && sudo reboot`.
+A rollback of the programs also brings the logo back, as the old binary does
+not answer the drop-in's question; run `splash-test.sh off` as well, or the
+unit fails once at each boot.
+

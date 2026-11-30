@@ -23,6 +23,8 @@ assistant (Claude), and judged on a real CardputerZero.
 | **Store: screenshots** | They load quietly as the page opens | [store](fork/changes/store.md#2-screenshots-come-ahead) |
 | **Store: system apps** | A System section: what each app does, hide it, and remove or reinstall the few that can safely go | [store](fork/changes/store.md#3-system-apps) |
 
+| **Boot animation** | Four diamonds in your accent while it boots, then they open onto the lock screen, in place of the white logo. **New, not yet tried on a device** | [boot-splash](fork/changes/boot-splash.md) |
+
 **How far each is tested** is on its page. In short: CI passes, and the top
 bar, the popup and the Store's pages have been seen running on one device.
 **Removing and reinstalling a system app has not been tried on a device.**
@@ -39,8 +41,9 @@ Everything is written to be taken, questioned or dropped one topic at a time.
 - Each topic is also a branch from your `dev`:
   [`feat/status-bar`](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar),
   [`feat/hold-popup`](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup),
-  [`feat/store`](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store).
-- Not code yet: [a boot splash design](fork/notes/boot-splash.md), and
+  [`feat/store`](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/store),
+  [`feat/boot-splash`](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash).
+- Background: [how the boot was measured](fork/notes/boot-splash.md), and
   [things found along the way](fork/notes/found-along-the-way.md) in your code.
 
 ## Trying it

@@ -1,7 +1,21 @@
 # Boot splash: how the boot goes, and a design
 
-**A proposal. No code is written.** The animations are concepts drawn on a
-computer.
+**The note the work started from.** It is built now:
+[the change page](../changes/boot-splash.md) says what was done and what is
+not tried. Where they differ, the code is right. Two things changed in the
+building:
+
+- **Loading the panel early is not done with `modules-load.d`.** `sysinit`
+  waits for that step, so the expander's 0.8 s would hold back the whole
+  boot. A separate unit that nothing waits for runs `modprobe` instead
+  ([early-panel.sh](../tools/early-panel.sh)), with `vc4` first so the cards
+  keep their numbers: `fb_load` expects the panel as `card1`. It is a trial
+  on one device, not part of the patches.
+- **The panel needs its mode set.** `fb_load` did that without saying so. The
+  program asks for it itself.
+
+Baseline for the early trial, 2026-11-30: `fb_load` done at 9.19 s, the shell
+at 11.35 s, startup 11.29 s.
 
 ## What the user wants
 
