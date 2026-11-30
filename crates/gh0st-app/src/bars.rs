@@ -51,6 +51,14 @@ impl Chip {
         self
     }
 
+    /// [fork] Worth a second thought but loses nothing: yellow, and it runs
+    /// only after its key is held 0.7 s.
+    pub fn caution(mut self) -> Chip {
+        self.look = Look::Caution;
+        self.hold = true;
+        self
+    }
+
     /// Armed: pressing it again does it. Filled red.
     pub fn armed(mut self, on: bool) -> Chip {
         if on {

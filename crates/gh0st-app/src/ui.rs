@@ -49,6 +49,12 @@ impl<'a> Ui<'a> {
         self.t
     }
 
+    /// [fork] `s` broken into lines no wider than `w` in `f`, as the SDK
+    /// wraps its own text: for a page that lays out and scrolls itself.
+    pub fn wrap(&self, f: Font, s: &str, w: i32) -> Vec<String> {
+        wrap(f, s, w)
+    }
+
     /// Raw pixels, clipped to the page's area. Coordinates are the screen's.
     pub fn canvas(&mut self) -> &mut Canvas {
         self.c
@@ -282,6 +288,21 @@ impl<'a> Ui<'a> {
     /// Apps as home's list draws them: a picture, a name, a line under it
     /// and a tag on the right, with `list`'s selection. Fills the rest.
     pub fn apps(&mut self, list: &List, items: &[widgets::AppItem]) {
+        self.app_rows(list, items, &[]);
+    }
+
+    /// [fork] [`Ui::apps`] with a quiet word and its colour on each row's
+    /// name line, in place of a tag.
+    pub fn apps_marked(
+        &mut self,
+        list: &List,
+        items: &[widgets::AppItem],
+        marks: &[(&str, Color)],
+    ) {
+        self.app_rows(list, items, marks);
+    }
+
+    fn app_rows(&mut self, list: &List, items: &[widgets::AppItem], marks: &[(&str, Color)]) {
         let t = self.t;
         let rest = if self.y == self.area.y + t.m.margin_v {
             self.area
@@ -297,6 +318,10 @@ impl<'a> Ui<'a> {
         for (i, item) in items.iter().enumerate().skip(first).take(visible) {
             let r = Rect::new(x, top + (i - first) as i32 * row_h, w, row_h);
             widgets::app_row(self.c, t, r, item, i == list.selected());
+            // [fork]
+            if let Some(&(word, color)) = marks.get(i) {
+                widgets::app_row_mark(self.c, t, r, word, color, i == list.selected());
+            }
         }
         let track = Rect::new(x, top, w, visible as i32 * row_h);
         widgets::scrollbar(self.c, t, track, first, visible, items.len());

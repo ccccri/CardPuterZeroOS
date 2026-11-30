@@ -1689,10 +1689,17 @@ impl Runtime {
                     };
                     let n = k as u8 + 4;
                     let look = match &self.hold {
+                        // [fork] A yellow chip fills yellow.
+                        Some(h) if h.what == Held::Chip(n) && c.look == Look::Caution => {
+                            Look::CautionHold(h.pc)
+                        }
                         Some(h) if h.what == Held::Chip(n) => Look::Hold(h.pc),
                         // A red chip stays red while its key is down.
                         _ if self.pressed.is_some_and(|p| p.1 == n)
-                            && !matches!(c.look, Look::Danger | Look::DangerMain) =>
+                            && !matches!(
+                                c.look,
+                                Look::Danger | Look::DangerMain | Look::Caution
+                            ) =>
                         {
                             if matches!(c.look, Look::Main | Look::On) {
                                 Look::MainPressed

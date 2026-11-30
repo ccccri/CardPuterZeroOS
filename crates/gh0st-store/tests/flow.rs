@@ -113,7 +113,10 @@ fn install_with_the_password_and_confirm_a_risky_one() {
 
     // Home opens on its tiles: Enter on All apps, Enter on AcidZero, Enter
     // installs it. The helper wants the password, so the dialog asks.
-    d.keys("enter")
+    // [fork] The System tile comes first now: Right once reaches All apps.
+    d.keys("c")
+        .wait(50)
+        .keys("enter")
         .wait(50)
         .keys("enter")
         .wait(50)

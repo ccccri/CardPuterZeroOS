@@ -755,6 +755,17 @@ impl Request {
     }
 }
 
+// [fork begin] The apps the image ships that are packages of their own, so
+// the Store may remove them and put them back. A fixed list, here where both
+// the root helper and the engine read it: no catalog or app can add to it.
+/// The terminal is not on it: apps made for a terminal run inside it.
+pub const SYSTEM_PACKAGES: [&str; 3] = ["gh0st-camera", "gh0st-media", "m5cardputerzero-recorder"];
+
+pub fn is_system_package(s: &str) -> bool {
+    SYSTEM_PACKAGES.contains(&s)
+}
+// [fork end]
+
 /// What the helper asks the engine to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
@@ -763,6 +774,10 @@ pub enum Job {
     Remove(String),
     /// Every installed app with a newer version in the catalog.
     Upgrade,
+    /// [fork] Removes one of [`SYSTEM_PACKAGES`].
+    SystemRemove(String),
+    /// [fork] Installs, or installs again, one of [`SYSTEM_PACKAGES`].
+    SystemInstall(String),
 }
 
 impl Job {
@@ -779,6 +794,14 @@ impl Job {
                 Job::Install(p)
             }
             "remove" => Job::Remove(w.next().filter(|p| is_package(p))?.to_string()),
+            // [fork begin]
+            "system-remove" => {
+                Job::SystemRemove(w.next().filter(|p| is_system_package(p))?.to_string())
+            }
+            "system-install" => {
+                Job::SystemInstall(w.next().filter(|p| is_system_package(p))?.to_string())
+            }
+            // [fork end]
             _ => return None,
         };
         w.next().is_none().then_some(job)
@@ -790,6 +813,9 @@ impl Job {
             Job::Upgrade => "upgrade\n".into(),
             Job::Install(p) => format!("install {}\n", p.join(" ")),
             Job::Remove(p) => format!("remove {p}\n"),
+            // [fork]
+            Job::SystemRemove(p) => format!("system-remove {p}\n"),
+            Job::SystemInstall(p) => format!("system-install {p}\n"),
         }
     }
 }

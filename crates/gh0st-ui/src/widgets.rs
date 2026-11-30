@@ -619,6 +619,11 @@ pub enum Look {
     MainPressed,
     /// Held to confirm, filling red: 0 to 100.
     Hold(u8),
+    /// [fork] Something to be sure of that loses nothing, such as hiding an
+    /// app: yellow, and held like a red chip.
+    Caution,
+    /// [fork] A yellow chip while it is held, 0 to 100.
+    CautionHold(u8),
     /// Working: no second press.
     Busy,
 }
@@ -665,8 +670,14 @@ pub fn chip_w(t: &Theme, ch: &Chip) -> i32 {
 /// Widths for a bar: every chip as wide as its key, less a gap each side,
 /// so neighbouring pills read apart.
 pub fn bar_widths(t: &Theme, chips: &[Chip; 5]) -> [i32; 5] {
-    let key = t.m.softkey_x[1] - t.m.softkey_x[0] - 2 * t.m.chip_inset;
-    chips.map(|ch| if ch.is_empty() { 0 } else { key })
+    let pitch = t.m.softkey_x[1] - t.m.softkey_x[0];
+    let key = pitch - 2 * t.m.chip_inset;
+    // [fork] Chips have no fill, so a long word such as "Reinstall" may
+    // take the gap to its neighbours rather than be cut.
+    chips.map(|ch| match ch.is_empty() {
+        true => 0,
+        false => chip_ink_w(t, &ch).clamp(key, pitch),
+    })
 }
 
 /// Draws the icon in `icon_ink` and the word in `ink`, centred together.
@@ -727,6 +738,8 @@ fn chip_on(c: &mut Canvas, t: &Theme, cx: i32, top: i32, ch: &Chip, w: i32, shad
         Look::Main | Look::On => (k.accent, k.accent, k.fg, 2),
         Look::Danger | Look::Hold(_) => (k.critical, k.critical, k.critical, 2),
         Look::DangerMain => (k.critical, k.critical, k.critical, 3),
+        // [fork]
+        Look::Caution | Look::CautionHold(_) => (k.warning, k.warning, k.warning, 2),
         Look::Disabled => (k.disabled(), k.disabled(), k.border, 2),
         Look::Pressed => (k.fg, k.accent, k.accent, 2),
         Look::MainPressed => (k.accent, k.accent, k.accent, 2),
@@ -743,12 +756,13 @@ fn chip_on(c: &mut Canvas, t: &Theme, cx: i32, top: i32, ch: &Chip, w: i32, shad
     chip_ink(c, t, r, ch, ink, icon_ink);
     // The bar's foot sits `chip_foot` under the chip, wherever it is drawn.
     let bw = t.m.chip_bar_w;
-    if let Look::Hold(pc) = ch.look {
+    // [fork] A yellow chip fills as a red one does, in its own colour.
+    if let Look::Hold(pc) | Look::CautionHold(pc) = ch.look {
         // Held, the bar runs the chip's width and fills as the hold goes.
         let track = Rect::new(cx - w / 2, foot - bar_h, w, bar_h);
         c.fill(track, k.border);
         let done = w * pc.min(100) as i32 / 100;
-        c.fill(Rect::new(track.x, track.y, done, bar_h), k.critical);
+        c.fill(Rect::new(track.x, track.y, done, bar_h), bar);
         return;
     }
     c.fill(Rect::new(cx - bw / 2, foot - bar_h, bw, bar_h), bar);
@@ -1079,6 +1093,17 @@ pub fn app_row_content(c: &mut Canvas, t: &Theme, r: Rect, item: &AppItem, selec
         t.f.small
             .draw_elided(c, x, y2, item.note, right - x, t.c.muted);
     }
+}
+
+/// [fork] A quiet word at the right of an app row's name line, in the chips'
+/// small face. A tag is as tall as the row and cuts the note under the name
+/// short; this leaves the note its whole width. Draw it over an
+/// [`app_row`] whose item has no tag.
+pub fn app_row_mark(c: &mut Canvas, t: &Theme, r: Rect, word: &str, color: Color, selected: bool) {
+    let name = if selected { t.f.body_bold } else { t.f.body };
+    let (y1, _) = two_lines(t, r, name);
+    let x = r.right() - 10 - t.f.chip.measure(word);
+    t.f.chip.draw(c, x, y1, word, color);
 }
 
 /// Baselines for a label and a Caption note under it, centred as one block
