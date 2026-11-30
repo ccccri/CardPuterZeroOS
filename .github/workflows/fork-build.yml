@@ -35,6 +35,22 @@ jobs:
           restore-keys: fork-${{ runner.os }}-
       - name: Device build
         run: cargo build --release --target aarch64-unknown-linux-musl
+      # Our writer of the firmware's boot picture against Raspberry Pi's own
+      # assembler, pinned. A build without the boot screen skips this.
+      - name: The firmware's picture, byte for byte
+        run: |
+          bin=target/aarch64-unknown-linux-musl/release/gh0st
+          if ! "$bin" splash --firmware-source /tmp/boot.splash 2>/dev/null; then
+            echo "no boot screen in this build"; exit 0
+          fi
+          "$bin" splash --firmware /tmp/ours.bin
+          git init -q /tmp/utils
+          git -C /tmp/utils fetch -q --depth 1 https://github.com/raspberrypi/utils.git b57c48e97f7f43d95d86334798650cfda1ebc8a1
+          git -C /tmp/utils checkout -q FETCH_HEAD
+          python3 -I /tmp/utils/splashasm/splash_assembler.py /tmp/boot.splash -o /tmp/theirs.bin | tail -3
+          ls -l /tmp/ours.bin /tmp/theirs.bin
+          cmp /tmp/ours.bin /tmp/theirs.bin
+          echo "the same bytes"
       # A tar keeps the executable bit, which an artifact upload drops.
       - name: Pack binaries
         env:
