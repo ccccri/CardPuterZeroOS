@@ -59,6 +59,7 @@ fn main() {
         "pick-color" => std::process::exit(open::pick_color(&args.collect::<Vec<_>>())),
         "wallpaper" => std::process::exit(open::wallpaper(&args.collect::<Vec<_>>())),
         _ => {
+            // [fork] `splash` is in the list.
             eprintln!(
                 "usage: gh0st <shell|splash|helper|update|store|keyring|session|open|screenshot|pick-color|wallpaper|audio|version>"
             );

@@ -187,13 +187,7 @@ impl Framebuffer {
         var.rest[1] = ACTIVATE_FORCED;
         // SAFETY: the struct matches linux/fb.h and is the kernel's own
         // answer with one field set.
-        let r = unsafe {
-            libc::ioctl(
-                self.file.as_raw_fd(),
-                FBIOPUT_VSCREENINFO as _,
-                &mut var,
-            )
-        };
+        let r = unsafe { libc::ioctl(self.file.as_raw_fd(), FBIOPUT_VSCREENINFO as _, &mut var) };
         if r != 0 {
             return Err(io::Error::last_os_error());
         }
