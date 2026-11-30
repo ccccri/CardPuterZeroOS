@@ -4,9 +4,9 @@
 - **Every changed line:** [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/boot-splash)
 - **Based on:** upstream `dev` at `a633047`
 - **State:** built, upstream's checks pass in CI. The firmware's file is the
-  same bytes as Raspberry Pi's own assembler makes. **This form has not been
-  booted.** An earlier form (a loading animation) was booted and filmed on
-  one device
+  same bytes as Raspberry Pi's own assembler makes. **Booted once on one
+  device: the firmware showed the picture, then the panel went dark.** A
+  mend for that is in, and has not been booted
 
 ## Why
 
@@ -90,12 +90,37 @@ added to its `config.txt`. That waits for the first real boot.
   byte for byte, and the first copy is kept beside it
 - `apply-patches.sh` puts all four topics on upstream `dev`
 
+## The first boot with the firmware's picture
+
+2026-11-30, build `00c8251`.
+
+- **The stock firmware on the CM0 showed the picture.**
+- When Linux took over, the glass went dark and stayed dark. The shell, the
+  boot screen's program and every service ran as they should. A key lit the
+  backlight on a black glass.
+- The driver's `te_stats`: `period_ns 0`, `blind 90`. The panel never pulsed.
+- `echo 1 > /sys/class/graphics/fb0/device/reset`, 100 s later, brought it
+  back: the pulse timed at 19.5 ms, and the user saw the picture.
+- The kernel log has one `Timeout waiting for TE signal` at 6.64 s, 0.1 s
+  after the panel's driver came up. **Healthy boots have it too**: in a mode
+  set, the pipe's update runs before its enable, so the first send goes to a
+  panel not yet set up.
+- **Tried on the mended panel, same boot:** three resets, and three disable
+  and enable cycles of the framebuffer. The panel pulsed after each. So a set
+  up of a lit panel is not enough to darken it. What is left is something of
+  that first set up after the firmware. **Not found.**
+
+**The mend:** the program looks whether the panel answers and resets it if
+not (`docs/boot-splash.md`, "A panel that stays dark"). It writes what it saw
+to `/run/gh0st-splash/report`. This covers the symptom, not the cause. The
+cause would be worth finding in the panel driver.
+
 ## Not checked
 
-1. **Does the firmware show it?** On this CM0, with this firmware. And how
-   soon after power on.
+1. **That the mend works at boot**, and how long the glass stays dark before
+   it. The reset that worked was sent long after boot.
 2. What the file adds to the firmware's part of the boot.
-3. The handover when Linux's driver resets the panel: expect a short blank.
+3. How soon after power on the picture shows.
 4. The image build, first-boot setup, another and a light palette.
 
 ## The earlier form, on the device

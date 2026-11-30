@@ -22,7 +22,18 @@ follows the network over netlink and needs none to draw.
 **The trial,** [boot-speed.sh](../tools/boot-speed.sh): a copy of the unit in
 `/etc/systemd/system` without that one word. A drop-in can't remove an
 `After=`. It refuses to act if the installed unit is not what it expects.
-**Hoped: up to about 2 s. Not yet booted.**
+**One boot, 2026-11-30:**
+
+| | Before | With the trial |
+|---|---|---|
+| user sessions | 11.10 s | 8.65 s |
+| `user@1000` | 12.25 s | 10.40 s |
+| **the shell** | **12.31 s** | **10.47 s** |
+| `network.target` | 11.01 s | 10.97 s |
+
+About 1.8 s, and the network came when it did before. One boot each, and the
+boot screen changed between them too. SSH worked after. The shutdown side was
+not looked at.
 
 What it costs: the top bar may show the network a moment later; an app opened
 at once may not find it; and the same ordering served shutdown, so an SSH
