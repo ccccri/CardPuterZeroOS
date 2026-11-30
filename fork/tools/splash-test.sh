@@ -77,6 +77,8 @@ status)
     echo "drop-in:  $([ -f $dropin ] && echo present || echo none)"
     echo "firmware: $(grep -q -x "$line" "$config" 2>/dev/null && echo "named in config.txt" || echo "not in config.txt"), picture $([ -f $picture ] && echo "$(wc -c <$picture) bytes" || echo none)"
     ready && echo "the installed gh0st has the animation"
+    echo "the panel, this boot:"
+    sed 's/^/  /' /run/gh0st-splash/report 2>/dev/null || echo "  no report"
     echo "this boot:"
     journalctl -b -u gh0st-splash.service --no-pager -q 2>/dev/null | tail -5
     ;;
