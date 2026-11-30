@@ -29,6 +29,9 @@ const BUSY_FRAME_MS: u64 = 60;
 const HOLD_MS: u64 = 700;
 /// A frame of the hold's fill.
 const HOLD_FRAME_MS: u64 = 40;
+/// [fork] The toast that Esc on the first page puts up. It draws as the hold
+/// popup, empty once the key is up.
+const EXIT_HINT: &str = "Hold to exit";
 /// Tab numbers for the top bar.
 const TABS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -968,7 +971,7 @@ impl Runtime {
             next: now + HOLD_FRAME_MS,
             pc: 0,
         });
-        self.show_toast("Hold to exit".into(), Tone::Info, now);
+        self.show_toast(EXIT_HINT.into(), Tone::Info, now);
     }
 
     fn press_chip(&mut self, top: usize, n: u8, code: u16, chip: Chip, now: u64) {
@@ -1730,7 +1733,15 @@ impl Runtime {
                 .as_ref()
                 .filter(|h| h.what == Held::Exit)
                 .map(|h| h.pc);
-            widgets::toast(&mut self.canvas, &t, foot, toast.tone, &toast.text, held);
+            // [fork begin] Leaving has its own popup, in the accent.
+            if toast.text == EXIT_HINT {
+                let pc = held.unwrap_or(0);
+                let col = t.c.accent;
+                widgets::hold_popup(&mut self.canvas, &t, foot, col, "x", EXIT_HINT, pc);
+            } else {
+                widgets::toast(&mut self.canvas, &t, foot, toast.tone, &toast.text, held);
+            }
+            // [fork end]
         }
     }
 }
