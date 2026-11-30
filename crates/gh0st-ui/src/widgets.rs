@@ -1656,6 +1656,61 @@ pub fn card_h(t: &Theme, body_h: i32) -> i32 {
     1 + t.m.card_pad - lead + 18 + t.m.card_gap + body_h + t.m.card_pad + 1
 }
 
+// [fork begin] A hold let go early runs back down, as fast as it filled,
+// so the popup doesn't jump from half full to empty in one frame.
+/// From full to empty: the hold's own 0.7 s.
+const DRAIN_MS: u64 = 700;
+/// A frame of the way down, as a frame of the fill.
+const DRAIN_FRAME_MS: u64 = 40;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Drain {
+    from: u8,
+    start: u64,
+    pc: u8,
+    next: u64,
+}
+
+impl Drain {
+    /// From `pc` percent, starting at `now` in milliseconds. None when
+    /// there is nothing to run down.
+    pub fn new(pc: u8, now: u64) -> Option<Drain> {
+        (pc > 0).then_some(Drain {
+            from: pc,
+            start: now,
+            pc,
+            next: now + DRAIN_FRAME_MS,
+        })
+    }
+
+    /// How full the popup is.
+    pub fn pc(&self) -> u8 {
+        self.pc
+    }
+
+    /// When the next frame is due.
+    pub fn at(&self) -> u64 {
+        self.next
+    }
+
+    /// Moves to `now`. True when a frame is due, so the caller redraws, and
+    /// drops this once [`Drain::done`].
+    pub fn tick(&mut self, now: u64) -> bool {
+        if now < self.next {
+            return false;
+        }
+        let gone = (now.saturating_sub(self.start) * 100 / DRAIN_MS).min(100) as u8;
+        self.pc = self.from.saturating_sub(gone);
+        self.next = now + DRAIN_FRAME_MS;
+        true
+    }
+
+    pub fn done(&self) -> bool {
+        self.pc == 0
+    }
+}
+// [fork end]
+
 // [fork begin] The popup for a key held to leave or to open power. The thin
 // bar under a toast's text looked tacked on: here the whole capsule is the
 // progress.
@@ -2118,6 +2173,23 @@ pub fn lock_screen(c: &mut Canvas, t: &Theme, s: &Status, l: &Lock) {
 
 #[cfg(test)]
 mod tests {
+    // [fork begin]
+    #[test]
+    fn a_hold_let_go_runs_down_at_the_pace_it_filled() {
+        assert!(Drain::new(0, 0).is_none());
+        let Some(mut d) = Drain::new(50, 1000) else {
+            panic!("half full has something to run down");
+        };
+        assert!(!d.tick(1010), "no frame before its time");
+        assert_eq!(d.pc(), 50);
+        // 140 ms is a fifth of 700: 20 points gone.
+        assert!(d.tick(1140));
+        assert_eq!((d.pc(), d.done()), (30, false));
+        assert!(d.tick(1360));
+        assert_eq!((d.pc(), d.done()), (0, true));
+    }
+    // [fork end]
+
     use super::*;
     use crate::color::contrast;
     use crate::theme::PALETTES;

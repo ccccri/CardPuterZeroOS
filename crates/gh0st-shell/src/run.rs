@@ -426,6 +426,8 @@ struct Shell {
     swallow_release: Option<u16>,
     /// Esc held on home: the fill toward the power dialog.
     esc_hold: HeldKey,
+    /// [fork] The power popup on its way down after an early release.
+    power_drain: Option<widgets::Drain>,
     /// The power dialog over home.
     power: Option<Power>,
     rescan_at: Option<u64>,
@@ -641,6 +643,8 @@ impl Shell {
             home_armed: false,
             swallow_release: None,
             esc_hold: HeldKey::default(),
+            // [fork]
+            power_drain: None,
             power: None,
             rescan_at: None,
             sampler: Sampler::default(),
@@ -914,6 +918,16 @@ impl Shell {
     /// held chip fills toward its action. Each runs only if its key is
     /// still down at the end.
     fn power_tick(&mut self, now: u64) {
+        // [fork begin]
+        if let Some(d) = &mut self.power_drain {
+            if d.tick(now) {
+                self.dirty = true;
+            }
+            if d.done() {
+                self.power_drain = None;
+            }
+        }
+        // [fork end]
         match self.esc_hold.tick(now) {
             HoldTick::Idle => {}
             HoldTick::Fill => self.dirty = true,
@@ -1963,6 +1977,10 @@ impl Shell {
                     .flatten(),
                 (shell && self.screen == Screen::Home)
                     .then(|| self.esc_hold.at())
+                    .flatten(),
+                // [fork] A popup running down needs its frames.
+                (shell && self.screen == Screen::Home)
+                    .then(|| self.power_drain.map(|d| d.at()))
                     .flatten(),
                 (shell && self.screen == Screen::Home)
                     .then(|| self.power.as_ref().and_then(Power::hold_at))
@@ -3919,12 +3937,20 @@ impl Shell {
             match k.state {
                 State::Press if self.close_folder() => {}
                 State::Press => {
+                    self.power_drain = None; // [fork]
                     self.esc_hold.start(k.code, rt::now_ms());
                     self.dirty = true;
                 }
-                State::Release if self.esc_hold.let_go(k.code) => {
-                    // [fork] Named, so drawing can tell it apart.
-                    self.toast(POWER_HINT);
+                State::Release => {
+                    // [fork begin] How full it got, read before letting go,
+                    // for the way back down. The hint is named, so drawing
+                    // can tell it apart.
+                    let reached = self.esc_hold.fill().unwrap_or(0);
+                    if self.esc_hold.let_go(k.code) {
+                        self.power_drain = widgets::Drain::new(reached, rt::now_ms());
+                        self.toast(POWER_HINT);
+                    }
+                    // [fork end]
                 }
                 _ => {}
             }
@@ -4906,8 +4932,10 @@ impl Shell {
                     &row.notice.title,
                 );
             } else if matches!(&self.toast, Some((text, _)) if text == POWER_HINT) {
-                // [fork] Esc let go early: the same popup, empty.
-                power_popup(&mut self.canvas, &t, POWER_HINT, 0);
+                // [fork] Esc let go early: the same popup, running down to
+                // empty.
+                let pc = self.power_drain.map_or(0, |d| d.pc());
+                power_popup(&mut self.canvas, &t, POWER_HINT, pc);
             } else if let Some((text, _)) = &self.toast {
                 let bottom = t.m.height - t.m.hint_h;
                 let info = gh0st_ui::theme::Tone::Info;
