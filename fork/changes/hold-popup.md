@@ -3,9 +3,8 @@
 - **Branch:** `feat/hold-popup`
 - **Every changed line:** https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup
 - **Based on:** upstream `dev` at `a633047` (merged in; first written on `dbfb47f`)
-- **State:** built and tested in CI. The first version was run on one device
-  and its look approved there. The way back down was added after and has not
-  been run on a device
+- **State:** built and tested in CI. Run on one device, the way back down
+  included (build `10c4f69`): the user's verdict was that all is well
 
 ![A tap](../img/popup-tap.png)
 ![Held, leaving an app](../img/popup-exit.png)
@@ -119,7 +118,6 @@ the drawing. The pictures from
 
 ## Not checked
 
-- The way back down on the panel. The fill itself was seen on one device.
 - Tearing and smoothness, measured.
 - Light palettes, by eye.
 - A page that uses `Bars::full()` with a picture on a video plane.
