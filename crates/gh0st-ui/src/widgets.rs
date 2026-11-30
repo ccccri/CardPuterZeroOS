@@ -541,6 +541,11 @@ pub enum Look {
     Caution,
     /// [fork] A yellow chip while it is held, 0 to 100.
     CautionHold(u8),
+    /// [fork] Brings something back, such as showing a hidden app: green,
+    /// and held as its yellow other half is.
+    Restore,
+    /// [fork] A green chip while it is held, 0 to 100.
+    RestoreHold(u8),
     /// Working: no second press.
     Busy,
 }
@@ -657,6 +662,8 @@ fn chip_on(c: &mut Canvas, t: &Theme, cx: i32, top: i32, ch: &Chip, w: i32, shad
         Look::DangerMain => (k.critical, k.critical, k.critical, 3),
         // [fork]
         Look::Caution | Look::CautionHold(_) => (k.warning, k.warning, k.warning, 2),
+        // [fork] The palette's green, whatever its accent is.
+        Look::Restore | Look::RestoreHold(_) => (k.ok, k.ok, k.ok, 2),
         Look::Disabled => (k.disabled(), k.disabled(), k.border, 2),
         Look::Pressed => (k.fg, k.accent, k.accent, 2),
         Look::MainPressed => (k.accent, k.accent, k.accent, 2),
@@ -673,8 +680,9 @@ fn chip_on(c: &mut Canvas, t: &Theme, cx: i32, top: i32, ch: &Chip, w: i32, shad
     chip_ink(c, t, r, ch, ink, icon_ink);
     // The bar's foot sits `chip_foot` under the chip, wherever it is drawn.
     let bw = t.m.chip_bar_w;
-    // [fork] A yellow chip fills as a red one does, in its own colour.
-    if let Look::Hold(pc) | Look::CautionHold(pc) = ch.look {
+    // [fork] Yellow and green chips fill as a red one does, each in its own
+    // colour.
+    if let Look::Hold(pc) | Look::CautionHold(pc) | Look::RestoreHold(pc) = ch.look {
         // Held, the bar runs the chip's width and fills as the hold goes.
         let track = Rect::new(cx - w / 2, foot - bar_h, w, bar_h);
         c.fill(track, k.border);

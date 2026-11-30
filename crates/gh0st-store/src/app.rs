@@ -1379,7 +1379,8 @@ impl Store {
             let second = if removable && state.version.is_none() {
                 Some(("Removed", Tone::Info))
             } else if state.hidden {
-                Some(("Hidden", Tone::Info))
+                // The colour of the Hide chip that put it there.
+                Some(("Hidden", Tone::Warning))
             } else {
                 None
             };
@@ -1851,8 +1852,14 @@ impl Store {
         }
         let mut chips = Vec::new();
         if kind != system::Kind::Protected {
-            let word = if state.hidden { "Show" } else { "Hide" };
-            chips.push((4, Chip::new("eye-off", word).caution(), SystemDo::Hide));
+            // Yellow takes it off home, as the Hidden pill says. Green brings
+            // it back.
+            let chip = if state.hidden {
+                Chip::new("eye", "Show").restore()
+            } else {
+                Chip::new("eye-off", "Hide").caution()
+            };
+            chips.push((4, chip, SystemDo::Hide));
         }
         if removable {
             let again = Chip::new("refresh-cw", "Reinstall").disabled(self.engine_busy());

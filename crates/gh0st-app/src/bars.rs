@@ -59,6 +59,13 @@ impl Chip {
         self
     }
 
+    /// [fork] Undoes a [`Chip::caution`]: green, and held the same way.
+    pub fn restore(mut self) -> Chip {
+        self.look = Look::Restore;
+        self.hold = true;
+        self
+    }
+
     /// Armed: pressing it again does it. Filled red.
     pub fn armed(mut self, on: bool) -> Chip {
         if on {
