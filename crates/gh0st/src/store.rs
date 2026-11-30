@@ -85,6 +85,7 @@ fn run_job(req: Request) -> i32 {
             .iter()
             .map(|p| store::split_seen(p).0.to_string())
             .collect(),
+        // [fork] A system run names its one package.
         Job::Remove(p) | Job::SystemRemove(p) | Job::SystemInstall(p) => vec![p.clone()],
         _ => Vec::new(),
     };

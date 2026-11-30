@@ -231,6 +231,7 @@ const IMAGE: &[(&str, &str)] = &[
 fn status() -> String {
     INSTALLED
         .iter()
+        // [fork] And the image's own packages.
         .chain(IMAGE)
         .map(|(p, v)| format!("Package: {p}\nStatus: install ok installed\nVersion: {v}\n\n"))
         .collect()
@@ -341,18 +342,21 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             name: "08-detail-new",
             fixture: c,
             progress: None,
+            // [fork] One more Right: the System tile is before All apps.
             keys: "c\nc\nc\nenter\nwait\nx\nenter",
         },
         Scene {
             name: "09-confirm",
             fixture: c,
             progress: None,
+            // [fork] One more Right: the System tile is before All apps.
             keys: "c\nc\nc\nenter\nwait\nx\nenter\nwait\nenter",
         },
         Scene {
             name: "18-root-question",
             fixture: c,
             progress: None,
+            // [fork] One more Right: the System tile is before All apps.
             keys: "c\nc\nc\nenter\nwait\nx\nenter\nwait\nenter\nwait\nenter",
         },
         Scene {
