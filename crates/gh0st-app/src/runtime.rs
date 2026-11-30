@@ -13,6 +13,8 @@ use gh0st_core::keys::{Keyboard, State};
 use gh0st_core::sound::Sound;
 use gh0st_core::{battery, child, job, rt, status};
 use gh0st_ui::theme::Tone;
+// [fork]
+use gh0st_ui::widgets::Drain;
 use gh0st_ui::widgets::{self, Battery, Hint, Look, Net, Status};
 use gh0st_ui::{Canvas, Rect, Theme, theme};
 use std::os::fd::RawFd;
@@ -240,6 +242,8 @@ pub(crate) struct Runtime {
     /// The menu row last picked, and the depth of the page it was on.
     menu_last: Option<(usize, u32)>,
     toast: Option<Toast>,
+    /// [fork] The exit popup on its way down after an early release.
+    drain: Option<Drain>,
     busy: Option<Busy>,
     /// The app asked to keep the screen on.
     pub awake: bool,
@@ -288,6 +292,8 @@ impl Runtime {
             taken: Vec::new(),
             menu_last: None,
             toast: None,
+            // [fork]
+            drain: None,
             busy: None,
             awake: false,
             hold: None,
@@ -972,6 +978,7 @@ impl Runtime {
             pc: 0,
         });
         // [fork] Named, so drawing can tell it apart.
+        self.drain = None;
         self.show_toast(EXIT_HINT.into(), Tone::Info, now);
     }
 
@@ -1038,6 +1045,10 @@ impl Runtime {
             self.toast = None;
             self.open_menu(0);
             return;
+        }
+        // [fork] The exit popup runs back down from where it got to.
+        if h.what == Held::Exit {
+            self.drain = Drain::new(h.pc, now);
         }
         if let (Held::Dialog, Overlay::Dialog { d, .. }) = (h.what, &self.overlay) {
             let say = format!("Hold to {}", d.held_word().unwrap_or(&d.yes));
@@ -1454,6 +1465,8 @@ impl Runtime {
                 false => b.since + BUSY_GRACE_MS,
             }),
             self.hold.as_ref().map(|h| h.next.min(h.start + HOLD_MS)),
+            // [fork] A popup running down needs its frames.
+            self.drain.filter(|_| draws).map(|d| d.at()),
             clock,
             battery,
             (!self.pending.is_empty()).then_some(0),
@@ -1478,6 +1491,16 @@ impl Runtime {
             self.call(owner, now, |p, cx| p.timer(Timer(id), cx));
         }
         self.hold_tick(now);
+        // [fork begin]
+        if let Some(d) = &mut self.drain {
+            if d.tick(now) {
+                self.dirty = true;
+            }
+            if d.done() {
+                self.drain = None;
+            }
+        }
+        // [fork end]
         if let Some(b) = &mut self.busy {
             let first = !b.shown && now >= b.since + BUSY_GRACE_MS;
             if first || b.shown && now >= self.last_frame + BUSY_FRAME_MS {
@@ -1744,7 +1767,8 @@ impl Runtime {
                 .map(|h| h.pc);
             // [fork begin] Leaving has its own popup, in the accent.
             if toast.text == EXIT_HINT {
-                let pc = held.unwrap_or(0);
+                // Held, then on its way down once the key is up, then empty.
+                let pc = held.or_else(|| self.drain.map(|d| d.pc())).unwrap_or(0);
                 let col = t.c.accent;
                 widgets::hold_popup(&mut self.canvas, &t, foot, col, "x", EXIT_HINT, pc);
             } else {
