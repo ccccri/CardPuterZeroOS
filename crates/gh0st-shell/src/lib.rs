@@ -15,7 +15,7 @@ pub mod prompt;
 pub mod run;
 pub mod services;
 pub mod sound;
-// [fork] The boot animation: the program that shows it and the shell's end.
+// [fork] The boot screen: Linux's program for it and the shell's end.
 pub mod splash;
 pub mod switcher;
 pub mod tasks;

@@ -1,4 +1,4 @@
-//! [fork] New file. The boot animation and the real shell end to end, both
+//! [fork] New file. The boot screen and the real shell end to end, both
 //! under `--sim` and joined by a socket as on a device.
 
 use std::path::Path;
@@ -25,7 +25,7 @@ fn gh0st(dir: &Path, program: &str, out: &str) -> Command {
 }
 
 #[test]
-fn the_shells_first_frame_ends_the_animation_and_it_opens_onto_it() {
+fn the_shells_first_frame_ends_the_boot_screen_and_it_opens_onto_it() {
     let dir = std::env::temp_dir().join(format!("gh0st-splash-sim-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for d in ["home/.config/cardputerzero", "ours", "stock", "icons"] {
@@ -57,9 +57,7 @@ fn the_shells_first_frame_ends_the_animation_and_it_opens_onto_it() {
     let said = |o: &std::process::Output| String::from_utf8_lossy(&o.stderr).into_owned();
     assert!(splash.status.success(), "{}", said(&splash));
     assert!(shell.status.success(), "{}", said(&shell));
-    // The animation showed for its least before it stopped.
-    assert!(started.elapsed() >= Duration::from_millis(1_800));
-    assert!(frames(&dir.join("boot")) >= 4);
+    assert!(frames(&dir.join("boot")) >= 1);
     // The way out, then home: more than home's frame alone.
     assert!(frames(&dir.join("frames")) >= 4, "{}", said(&shell));
     // The socket goes with the program, so a restarted shell does not wait.

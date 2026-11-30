@@ -4918,7 +4918,7 @@ impl Shell {
                 widgets::toast(&mut self.canvas, &t, bottom, info, text, None);
             }
         }
-        // [fork] The first frame is ready: the boot animation, if one runs,
+        // [fork] The first frame is ready: the boot screen, if one is up,
         // stops now and opens onto it.
         if self.first_frame {
             self.leave_splash();
@@ -4964,21 +4964,21 @@ impl Shell {
     }
 
     // [fork begin]
-    /// Waits for the boot animation to stop, then plays its way out onto
-    /// the frame in the canvas (docs/boot-splash.md). With no animation, or
-    /// no answer in time, there is nothing to do. The flush that follows
-    /// puts the frame itself on the glass.
+    /// Has the boot screen's program stop, then plays its way out onto the
+    /// frame in the canvas (docs/boot-splash.md). With no program, or no
+    /// answer in time, there is nothing to do. The flush that follows puts
+    /// the frame itself on the glass.
     fn leave_splash(&mut self) {
         let Some(path) = crate::splash::socket(self.sim) else {
             return;
         };
-        let Some(step) = crate::splash::hand_over(&path) else {
+        let Some(line_ms) = crate::splash::hand_over(&path) else {
             return;
         };
         self.full_flush = true;
         if self.config.animations() {
             let accent = self.t.c.accent;
-            crate::splash::play_out(self.display.as_mut(), &self.canvas, accent, step);
+            crate::splash::play_out(self.display.as_mut(), &self.canvas, accent, line_ms);
         }
     }
     // [fork end]
