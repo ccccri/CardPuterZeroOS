@@ -133,6 +133,7 @@ Checked on simulator renders only, not on a device.
 ## Offered upstream in two parts
 
 `pr/wifi` is the fan alone, on upstream `dev` at `03422bd`, without `[fork]`
-marks, with upstream's design pictures redrawn. The battery will be a pull
+marks, with upstream's design pictures redrawn. **Opened on 2026-12-01 as
+[therezor/CardPuterZeroOS#27](https://github.com/therezor/CardPuterZeroOS/pull/27).** The battery will be a pull
 request of its own. `pr/status-bar`, both together, is not going to be sent.
 

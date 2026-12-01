@@ -5,7 +5,8 @@ with the reason, the user's feedback round by round, the code file by file,
 what was tested and what was not. How we work is in [README.md](README.md).
 
 **Upstream base on 2026-11-30:** `dev` at `a633047` (0.5.2 and seven commits
-after it). Nothing has been sent upstream. No pull request is open.
+after it). One pull request is open: the Wi-Fi fan,
+[#27](https://github.com/therezor/CardPuterZeroOS/pull/27).
 
 | Topic | Page | Every changed line | State |
 |---|---|---|---|
