@@ -15,6 +15,24 @@ after it). One pull request is open: the Wi-Fi fan,
 | UI: hold popup | [hold-popup.md](changes/hold-popup.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/hold-popup) | CI passed. Approved running on one device |
 | UI: battery and Wi-Fi in the top bar | [status-bar.md](changes/status-bar.md) | [compare](https://github.com/ccccri/CardPuterZeroOS/compare/dev...feat/status-bar) | CI passed. Approved running on one device |
 
+## Branches for upstream
+
+Made on 2026-12-01 on upstream `dev` at `03422bd`, one commit each, without
+`[fork]` marks. The `feat/` branches stay what the patches and the device
+builds use. `ci` passes on each.
+
+| Branch | What | Pull request |
+|---|---|---|
+| `pr/wifi` | the Wi-Fi fan, top bar and lists | [#27](https://github.com/therezor/CardPuterZeroOS/pull/27), open |
+| `pr/battery` | the battery pill. New there: the bolt's room is kept, and at 5% the whole pill turns critical | not opened |
+| `pr/hold-popup` | the hold popup | not opened: its draw time is not measured on a device |
+| `pr/store-page` | the app page and screenshots ahead, without system apps | not opened |
+
+System apps have no branch: they build on the app page, and removing and
+reinstalling has not run on a device. `pr/status-bar` is not going to be
+sent. `pr/battery`, `pr/hold-popup` and `pr/wifi` conflict with one another
+where they touch the same lines: after one is merged, the others are updated.
+
 ## All together
 
 - **Branch:** `device`, upstream `dev` with the topics merged. No work
