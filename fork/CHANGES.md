@@ -18,7 +18,7 @@ after it). One pull request is open: the Wi-Fi fan,
 ## Branches for upstream
 
 Made on 2026-12-01 on upstream `dev` at `03422bd`, one commit each, without
-`[fork]` marks. The `feat/` branches stay what the patches and the device
+`[fork]` marks. `pr/wifi` has a second commit, added after it was opened. The `feat/` branches stay what the patches and the device
 builds use. `ci` passes on each.
 
 | Branch | What | Pull request |

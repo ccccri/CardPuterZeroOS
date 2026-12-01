@@ -134,6 +134,10 @@ Checked on simulator renders only, not on a device.
 
 `pr/wifi` is the fan alone, on upstream `dev` at `03422bd`, without `[fork]`
 marks, with upstream's design pictures redrawn. **Opened on 2026-12-01 as
-[therezor/CardPuterZeroOS#27](https://github.com/therezor/CardPuterZeroOS/pull/27).** The battery will be a pull
+[therezor/CardPuterZeroOS#27](https://github.com/therezor/CardPuterZeroOS/pull/27).** The same day a second commit,
+`5605fdb`, was pushed to it: an audit against upstream's rules found that
+colour amounts belong in `theme.rs`. The unlit tint's `110` is now
+`theme::UNLIT`, used by `wifi_fan` in `widgets.rs`. The 14 design pictures and
+the program sizes are the same as before. The battery will be a pull
 request of its own. `pr/status-bar`, both together, is not going to be sent.
 
