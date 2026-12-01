@@ -761,6 +761,9 @@ margins, fonts and colours:
 | `qr` | A QR code for a phone camera, with labelled values beside it |
 | `space` | A gap, in pixels |
 
+A page that lays out and scrolls its own text breaks it with
+`ui.wrap(font, text, width)`, as the SDK breaks its own.
+
 For anything else, draw pixels yourself. `ui.area()` is the page's rect in
 screen coordinates, `ui.canvas()` is clipped to it, and `ui.theme()` has the
 palette and fonts. `gh0st_app::gfx` has the canvas, colours, fonts and icons:

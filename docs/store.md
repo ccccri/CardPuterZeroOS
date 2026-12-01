@@ -43,9 +43,9 @@ Store app: reads those files and watches them with inotify
   catalog pins each by SHA-256 and size, so the mirror doesn't matter.
 - **The device downloads little.** A refresh fetches the catalog, 76 KB
   (23 KB compressed). The descriptions (266 KB) and the 48 px icon pack
-  (551 KB) come only when their hash changes. Screenshots come one at a
-  time, when the user opens them, checked by SHA-256 and kept in a 4 MB
-  cache.
+  (551 KB) come only when their hash changes. Screenshots come when the
+  user opens an app's page, one at a time, checked by SHA-256 and kept in a
+  4 MB cache.
 - **No network at open.** The Store shows the list it has. It refreshes
   when the user asks, and with the daily update check when that is on.
   Every engine run then posts one notice, "3 app updates" with the first
@@ -286,17 +286,32 @@ share code, summary and author. With updates waiting, Find moves to 5 and
 Installed, Update, a percent or Queued. Left and Right step to the next
 category.
 
-**An app's page.** The icon, name, author, version and size, a pill for
-Installed or Update, then pills for its flags: the risks in amber, what it
-uses in blue. Under the screen sit what it can do: Shots, the main action
-(Install, Update or Open, which Enter does too) and Delete, held. While it
-works the main chip shows the percent. One chip goes on 6, two on 5 and 7,
-three on 5, 6 and 7.
+**An app's page.** One document that scrolls under the top bar. Its head
+has the icon (44 px), the name, "by" and the author, and the version and
+size. Under them is one row of pills: Installed or Update first, then the
+flags (the risks in amber, what it uses in blue). Then come a rule, what
+installing adds, the description, up to six screenshots two to a row, and
+the package, category and licence. The top bar says only Store while the
+head's name shows. It takes the name once that has scrolled away, so the
+page never names the app twice. Under the screen sit what it can do: Shots,
+the main action (Install, Update or Open, which Enter does too) and Delete,
+held. While it works the main chip shows the percent, and a bar takes the
+pills' place. One chip goes on 6, two on 5 and 7, three on 5, 6 and 7.
+
+**The page's screenshots.** They start to come as the page opens, so they
+are there when the user looks. Nothing says so: a thumbnail that isn't in
+yet is a frame with a picture icon. One curl runs at a time, then its
+`sha256sum`, as before. The viewer's picture jumps the queue. One that fails
+keeps its icon and is not asked for again until the user looks at it.
+Leaving the page stops the queue: the one on its way ends in the cache. At
+idle nothing runs. The cost: an app the user only glances at downloads up to
+six pictures, within the same 4 MB cache. The page keeps their small copies
+in memory, six of 147x78 at most, and the viewer one full picture as before.
 
 | Key | Home | A list | App page | Screenshot |
 |---|---|---|---|---|
 | Enter | open the tile | open the app's page | install, update or open | try again |
-| Arrows | move | move; Left and Right, the category | scroll the description | the previous or next one |
+| Arrows | move | move; Left and Right, the category | scroll the page | the previous or next one |
 | 5, 6, 7 | Find; Update all | Find; Update all | Shots, the main action, Delete | |
 | s, u, r | find, update all, refresh | the same | | |
 | Esc | hold to exit | back home | back to the list | back to the page |

@@ -49,6 +49,12 @@ impl<'a> Ui<'a> {
         self.t
     }
 
+    /// `s` broken into lines no wider than `w` in `f`, as the SDK wraps its
+    /// own text: for a page that lays out and scrolls itself.
+    pub fn wrap(&self, f: Font, s: &str, w: i32) -> Vec<String> {
+        wrap(f, s, w)
+    }
+
     /// Raw pixels, clipped to the page's area. Coordinates are the screen's.
     pub fn canvas(&mut self) -> &mut Canvas {
         self.c

@@ -2,12 +2,14 @@
 //! and its screenshots full screen. It reads the verified catalog the
 //! engine keeps, watches the engine's files with inotify, and asks
 //! gh0st-helper to refresh, install or remove. Nothing touches the network
-//! until the user asks.
+//! until the user asks. Opening an app's page asks for its
+//! screenshots, which then come one at a time behind the page.
 
 use crate::pics::Pics;
 use crate::{shots, words};
 use gh0st_app::cycle;
 use gh0st_app::gfx::Rect;
+use gh0st_app::gfx::icon::{self, IconSize}; // Thumbnail placeholders.
 use gh0st_app::gfx::image::Image;
 use gh0st_app::gfx::widgets::{self, AppItem, Visual};
 use gh0st_app::helper::{Finished, Helper};
@@ -16,6 +18,7 @@ use gh0st_core::config::key;
 use gh0st_core::rootapps;
 use gh0st_core::store::{self, About, App, Catalog, Flags, Icons, Mirror, Outcome, State};
 use gh0st_core::update::{self, Phase, Progress};
+use std::cell::Cell; // The page's scroll limit.
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -43,7 +46,19 @@ const START_MS: u64 = 15_000;
 const SEGMENT_MS: u64 = 60;
 /// Icon sizes: a list row's badge, and the detail page's.
 const ROW_ICON: u32 = 20;
-const DETAIL_ICON: u32 = 30;
+/// An app's page scrolls as one. Its head: the icon, the name,
+/// who made it and the pills, with a rule under them.
+const DETAIL_ICON: u32 = 44;
+const HEAD_H: i32 = 80;
+/// Scrolled this far, the head's name is gone and the top bar takes it.
+const NAME_GONE: i32 = 26;
+/// What a press of Up or Down moves the page by.
+const PAGE_STEP: i32 = 36;
+/// Screenshots shown on the page. The viewer shows all of them.
+const THUMBS: usize = 6;
+const THUMB_GAP: i32 = 6;
+/// Where the facts at the foot of a page put their values.
+const FACT_X: i32 = 84;
 
 /// Which apps the list shows. Left and Right step through them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,7 +158,14 @@ pub struct Store {
     about: Option<About>,
     /// The open app's extras that aren't installed: what installing it adds.
     adds: Vec<String>,
-    scroll: Scroll,
+    // How far an app's page is scrolled, and how far it can
+    // go, which drawing it finds out.
+    page_at: i32,
+    page_max: Cell<i32>,
+    /// The page's screenshots, small, as they arrive.
+    thumbs: Vec<Option<Rc<Image>>>,
+    /// The ones that couldn't be had, so they aren't asked for in a loop.
+    missed: Vec<bool>,
     shot: Option<Rc<Image>>,
     fetch: Option<Fetch>,
     clean: Option<Clean>,
@@ -200,7 +222,11 @@ impl Store {
             view: View::Browse,
             about: None,
             adds: Vec::new(),
-            scroll: Scroll::new(),
+            // The page's scroll and its thumbnails.
+            page_at: 0,
+            page_max: Cell::new(0),
+            thumbs: Vec::new(),
+            missed: Vec::new(),
             shot: None,
             fetch: None,
             clean: None,
@@ -696,13 +722,90 @@ impl Store {
         self.load_shot(cx);
     }
 
+    // The screenshots come as soon as the page opens, so they
+    // are there when the user looks. One at a time, as before: one curl, no
+    // thread, and nothing at idle once they are in.
+
+    /// A new page: takes what the cache has, then asks for the rest.
+    fn start_shots(&mut self, cx: &mut Cx) {
+        let n = self.about.as_ref().map_or(0, |a| a.shots.len());
+        self.missed = vec![false; n];
+        self.thumbs = (0..n).map(|i| self.thumb(i)).collect();
+        self.pump_shots(cx);
+    }
+
+    /// Screenshot `i` at the page's size, if the page shows it and the cache
+    /// has it.
+    fn thumb(&self, i: usize) -> Option<Rc<Image>> {
+        if i >= THUMBS {
+            return None;
+        }
+        let (sha, _) = self.about.as_ref()?.shots.get(i)?;
+        let t = gh0st_app::gfx::theme::Theme::default();
+        let w = (page_w(&t) - THUMB_GAP) / 2;
+        Image::load_png(&shots::cached(sha)?, w as u32)
+            .ok()
+            .map(Rc::new)
+    }
+
+    /// Fetches the next screenshot that is wanted, the one on the whole
+    /// screen first. Does nothing while one is on its way, off an app's
+    /// page, or when none is wanted.
+    fn pump_shots(&mut self, cx: &mut Cx) {
+        let viewing = match self.view {
+            View::Shots(_, i) => Some(i),
+            View::Detail(_) => None,
+            _ => return,
+        };
+        loop {
+            if self.fetch.is_some() {
+                return;
+            }
+            let Some(about) = &self.about else {
+                return;
+            };
+            let wants = |i: &usize| {
+                about
+                    .shots
+                    .get(*i)
+                    .is_some_and(|s| shots::cached(&s.0).is_none())
+                    && !self.missed.get(*i).copied().unwrap_or(true)
+            };
+            let Some(i) = viewing
+                .filter(wants)
+                .or_else(|| (0..about.shots.len().min(THUMBS)).find(wants))
+            else {
+                return;
+            };
+            let (sha, url) = about.shots[i].clone();
+            if !url.starts_with("https://") {
+                self.missed[i] = true;
+                self.shot_failed |= viewing == Some(i);
+                continue;
+            }
+            let _ = std::fs::create_dir_all(shots::dir());
+            let tmp = shots::dir().join(format!("{sha}.part"));
+            let argv = shots::fetch(&url, &tmp);
+            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+            let job = cx.spawn(&argv);
+            self.fetch = Some(Fetch {
+                job,
+                tmp,
+                sha256: sha,
+                hashing: None,
+            });
+        }
+    }
+
+    /// Puts the viewer's screenshot up, from the cache or as soon as it
+    /// comes.
     fn load_shot(&mut self, cx: &mut Cx) {
         let View::Shots(_, i) = self.view else {
             return;
         };
         self.shot = None;
         self.shot_failed = false;
-        let Some((sha, url)) = self.about.as_ref().and_then(|a| a.shots.get(i)).cloned() else {
+        let Some((sha, _)) = self.about.as_ref().and_then(|a| a.shots.get(i)).cloned() else {
             return;
         };
         if let Some(p) = shots::cached(&sha) {
@@ -710,26 +813,11 @@ impl Store {
                 Ok(img) => self.shot = Some(Rc::new(img)),
                 Err(_) => self.shot_failed = true,
             }
-            return;
+        } else if let Some(m) = self.missed.get_mut(i) {
+            // Looking at one that failed behind the page tries it again.
+            *m = false;
         }
-        if self.fetch.is_some() {
-            return;
-        }
-        if !url.starts_with("https://") {
-            self.shot_failed = true;
-            return;
-        }
-        let _ = std::fs::create_dir_all(shots::dir());
-        let tmp = shots::dir().join(format!("{sha}.part"));
-        let argv = shots::fetch(&url, &tmp);
-        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let job = cx.spawn(&argv);
-        self.fetch = Some(Fetch {
-            job,
-            tmp,
-            sha256: sha,
-            hashing: None,
-        });
+        self.pump_shots(cx);
     }
 
     /// The download, then its hash, each a child process.
@@ -762,20 +850,30 @@ impl Store {
         if !ok {
             let _ = std::fs::remove_file(&f.tmp);
         }
-        let want = match (&self.view, &self.about) {
-            (View::Shots(_, i), Some(a)) => a.shots.get(*i).map(|s| s.0.clone()),
-            _ => None,
-        };
-        if want.as_deref() == Some(&f.sha256) {
+        // It may be for the page, for the viewer, or for a page
+        // the user has left, which only the cache keeps.
+        let at = self
+            .about
+            .as_ref()
+            .and_then(|a| a.shots.iter().position(|s| s.0 == f.sha256));
+        if let Some(i) = at {
             if ok {
-                self.load_shot(cx);
-            } else {
-                self.shot_failed = true;
+                let small = self.thumb(i);
+                if let Some(slot) = self.thumbs.get_mut(i) {
+                    *slot = small;
+                }
+            } else if let Some(m) = self.missed.get_mut(i) {
+                *m = true;
             }
-        } else {
-            // The user flipped on while it came: fetch the one shown now.
-            self.load_shot(cx);
+            if matches!(self.view, View::Shots(_, v) if v == i) {
+                if ok {
+                    self.load_shot(cx);
+                } else {
+                    self.shot_failed = true;
+                }
+            }
         }
+        self.pump_shots(cx);
         cx.redraw();
     }
 
@@ -1019,6 +1117,9 @@ impl Store {
         );
     }
 
+    // An app's page: one document that scrolls under the top
+    // bar. Its head names the app once, large. When that name leaves the
+    // screen, the bar takes it (`context`).
     fn draw_detail(&self, ui: &mut Ui, package: &str) {
         let Some(a) = self.app(package) else {
             return ui.notice("circle-x", None, "Not in the list any more", "", &[]);
@@ -1026,8 +1127,7 @@ impl Store {
         let t = *ui.theme();
         let area = ui.area();
         let x = area.x + t.m.margin + 3;
-        let w = area.w - 2 * (t.m.margin + 3);
-        let top = area.y + 5;
+        let w = page_w(&t);
         let status = if self.has_update(a) {
             Some(("Update", Tone::Info))
         } else if self.installed.contains_key(package) {
@@ -1035,10 +1135,26 @@ impl Store {
         } else {
             None
         };
+        let text = match &self.about {
+            Some(ab) if !ab.description.is_empty() => ab.description.as_str(),
+            _ => a.summary.as_str(),
+        };
+        // What installing adds comes first: it must not wait below the fold.
+        let text = if self.adds.is_empty() {
+            text.to_string()
+        } else {
+            format!("{}\n\n{text}", words::adds(&self.adds))
+        };
+        let lines = ui.wrap(t.f.small, &text, w);
         let pic = self.pics.get(self.icons.as_ref(), package, DETAIL_ICON);
+        let at = self.page_at.min(self.page_max.get()).max(0);
+        let top = area.y - at;
+        // A scrolled page's text runs under the bars on purpose, and the
+        // canvas clips it, so the design check for that is off here.
+        gh0st_app::gfx::lint::area(None);
         let c = ui.canvas();
-        let b = t.m.badge;
-        let br = Rect::new(x, top, b, b);
+
+        let br = Rect::new(x, top + 5, DETAIL_ICON as i32, DETAIL_ICON as i32);
         let visual = match &pic {
             Some(img) => Visual::Image(img),
             None => Visual::Letter {
@@ -1048,56 +1164,94 @@ impl Store {
         };
         widgets::badge(c, &t, br, &visual, false);
         let tx = br.right() + 9;
-        let mut right = x + w;
-        if let Some((word, tone)) = status {
-            let row = Rect::new(x, top, w, t.f.body_bold.cap() + 6);
-            right = widgets::tag(c, &t, x + w, row, word, tone) - 8;
-        }
-        t.f.body_bold.draw_elided(
-            c,
-            tx,
-            top + t.f.body_bold.cap() + 2,
-            &a.title,
-            right - tx,
-            t.c.fg,
-        );
-        let line = words::line(&a.author, &a.version, a.size);
+        let room = x + w - tx;
+        t.f.title
+            .draw_elided(c, tx, top + 22, &a.title, room, t.c.fg);
+        // "by" says the line is a person, not a second name.
+        let by = if a.author.is_empty() { "" } else { "by " };
+        let end = t.f.small.draw(c, tx, top + 38, by, t.c.muted);
         t.f.small
-            .draw_elided(c, tx, top + b - 3, &line, x + w - tx, t.c.muted);
-        let mut y = br.bottom() + 6;
+            .draw_elided(c, end, top + 38, &a.author, x + w - end, t.c.fg);
+        let version = format!("Version {}", words::line("", &a.version, a.size));
+        t.f.small
+            .draw_elided(c, tx, top + 52, &version, room, t.c.muted);
+
         if self.busy_with(package) {
             let (label, pct) = self.busy_label(a);
-            widgets::progress(c, &t, Rect::new(x, y, w, 24), &label, pct, self.phase);
-            y += 28;
+            let r = Rect::new(x, top + 53, w, 24);
+            widgets::progress(c, &t, r, &label, pct, self.phase);
         } else {
-            // Pills in one row: the risks first. What doesn't fit is in Help.
-            let row = Rect::new(x, y, w, 16);
+            // Pills in one row: the state, then the risks. What doesn't fit
+            // is in Help.
+            let row = Rect::new(x, top + 58, w, 16);
             let mut px = x;
-            let mut any = false;
-            for (word, tone) in words::pills(a.flags) {
+            for (word, tone) in status.into_iter().chain(words::pills(a.flags)) {
                 let pw = widgets::tag_w(&t, word);
                 if px + pw > x + w {
                     break;
                 }
                 widgets::tag(c, &t, px + pw, row, word, tone);
                 px += pw + 5;
-                any = true;
-            }
-            if any {
-                y += 20;
             }
         }
-        ui.space(y - top - 5);
-        let text = match &self.about {
-            Some(ab) if !ab.description.is_empty() => ab.description.as_str(),
-            _ => a.summary.as_str(),
-        };
-        if self.adds.is_empty() {
-            ui.scroll_text(&self.scroll, text);
-        } else {
-            let text = format!("{text}\n\n{}", words::adds(&self.adds));
-            ui.scroll_text(&self.scroll, &text);
+        c.fill(Rect::new(x, top + HEAD_H - 2, w, 1), t.c.border);
+
+        let lh = t.m.line_h;
+        let mut y = top + HEAD_H + 2;
+        for line in &lines {
+            widgets::text_in(c, t.f.small, Rect::new(x, y, w, lh), line, t.c.fg);
+            y += lh;
         }
+        let count = self.about.as_ref().map_or(0, |a| a.shots.len());
+        if count > 0 {
+            y += THUMB_GAP;
+            let head = Rect::new(x, y, w, lh);
+            widgets::text_in(c, t.f.small_bold, head, "Screenshots", t.c.muted);
+            y += lh;
+            let tw = (w - THUMB_GAP) / 2;
+            // The shape of the panel, which the screenshots are.
+            let th = tw * t.m.height / t.m.width;
+            let n = count.min(THUMBS);
+            for i in 0..n {
+                let r = Rect::new(
+                    x + (i as i32 % 2) * (tw + THUMB_GAP),
+                    y + (i as i32 / 2) * (th + THUMB_GAP),
+                    tw,
+                    th,
+                );
+                match self.thumbs.get(i).and_then(Option::as_ref) {
+                    Some(img) => c.image(r.x + (r.w - img.w) / 2, r.y + (r.h - img.h) / 2, img),
+                    // Quietly empty until it comes: no bar and no words.
+                    None => {
+                        c.round_rect(r, t.m.radius, t.c.surface);
+                        let s = IconSize::Bar as i32;
+                        let (ix, iy) = r.centre(s, s);
+                        icon::draw(c, "images", IconSize::Bar, ix, iy, t.c.muted);
+                    }
+                }
+                c.stroke_round_rect(r, t.m.radius, t.c.border);
+            }
+            y += (n as i32 + 1) / 2 * (th + THUMB_GAP);
+        }
+        y += THUMB_GAP;
+        let facts = [
+            ("Package", a.package.as_str()),
+            ("Category", a.category.as_str()),
+            ("Licence", a.licence.as_str()),
+        ];
+        for (label, value) in facts.into_iter().filter(|f| !f.1.is_empty()) {
+            let lr = Rect::new(x, y, FACT_X, lh);
+            widgets::text_in(c, t.f.small, lr, label, t.c.muted);
+            let vr = Rect::new(x + FACT_X, y, w - FACT_X, lh);
+            widgets::text_in(c, t.f.small, vr, value, t.c.fg);
+            y += lh;
+        }
+        let total = y + THUMB_GAP - top;
+        self.page_max.set((total - area.h).max(0));
+        let track = Rect::new(x, area.y + 2, w, area.h - 4);
+        let (first, seen) = (at as usize, area.h as usize);
+        widgets::scrollbar(c, &t, track, first, seen, total as usize);
+        gh0st_app::gfx::lint::area(Some(area));
     }
 
     fn busy_label(&self, a: &App) -> (String, Option<u8>) {
@@ -1156,6 +1310,9 @@ impl Page for Store {
             View::Browse => None,
             View::List if !self.search.active() => Some(self.filter.name()),
             View::List => None,
+            // The bar names the app once the page's own head has left
+            // the screen: never both at once.
+            View::Detail(_) if self.page_at.min(self.page_max.get()) < NAME_GONE => Some(""),
             View::Detail(p) | View::Shots(p, _) => self.app(p).map(|a| a.title.as_str()),
         }
     }
@@ -1286,6 +1443,7 @@ impl Page for Store {
             }
             View::Detail(_) => {
                 self.about = None;
+                self.thumbs.clear();
                 self.sync_segment(cx);
                 false
             }
@@ -1335,9 +1493,10 @@ impl Page for Store {
                     (Key::Enter, _) | (_, Some(DetailDo::Main)) => self.main_action(cx, &p),
                     (_, Some(DetailDo::Shots)) => self.open_shots(cx, p),
                     (_, Some(DetailDo::Delete)) => self.remove(cx, &p),
-                    (k, _) => {
-                        self.scroll.key(k);
-                    }
+                    // The page scrolls as one.
+                    (Key::Up, _) => self.scroll_page(-PAGE_STEP),
+                    (Key::Down, _) => self.scroll_page(PAGE_STEP),
+                    _ => {}
                 }
             }
             View::Shots(p, i) => {
@@ -1443,6 +1602,20 @@ enum DetailDo {
     /// Install, Update or Open: what Enter does too.
     Main,
     Delete,
+}
+
+// The page that scrolls as one.
+
+/// The width of a page's text: between its margins, left of the scrollbar.
+fn page_w(t: &gh0st_app::gfx::theme::Theme) -> i32 {
+    t.m.width - 2 * (t.m.margin + 3) - t.m.scrollbar_w
+}
+
+impl Store {
+    fn scroll_page(&mut self, by: i32) {
+        let max = self.page_max.get();
+        self.page_at = (self.page_at.min(max) + by).clamp(0, max);
+    }
 }
 
 impl Store {
@@ -1563,8 +1736,12 @@ impl Store {
             a
         });
         self.adds = self.adds_for(&p);
-        self.scroll.reset();
+        // Removed: self.scroll.reset(), as the page scrolls itself now.
         self.view = View::Detail(p);
+        // From its top, and its screenshots start coming.
+        self.page_at = 0;
+        self.page_max.set(0);
+        self.start_shots(cx);
         self.sync_segment(cx);
     }
 }
