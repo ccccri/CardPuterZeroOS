@@ -463,7 +463,7 @@ const WIFI_FAN: [&[u8; WIFI_W as usize]; WIFI_H as usize] = [
 /// A fan, since four rising bars usually mean mobile data. The unlit part is
 /// a tint of `muted`, which shows better than `border`.
 pub fn wifi_fan(c: &mut Canvas, t: &Theme, x: i32, y: i32, level: u8) {
-    let off = mix(t.c.bg, t.c.muted, 110);
+    let off = mix(t.c.bg, t.c.muted, crate::theme::UNLIT);
     for (j, row) in WIFI_FAN.iter().enumerate() {
         for (i, &p) in row.iter().enumerate() {
             if p.is_ascii_digit() {
