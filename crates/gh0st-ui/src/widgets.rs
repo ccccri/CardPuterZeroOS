@@ -525,15 +525,6 @@ impl Count {
     }
 }
 
-/// Four rising bars, `level` of them lit, bottom at `y + h`.
-pub fn signal_bars(c: &mut Canvas, x: i32, y: i32, h: i32, level: u8, on: Color, off: Color) {
-    for i in 0..4 {
-        let bh = 3 + i * (h - 3) / 3;
-        let col = if (i as u8) < level { on } else { off };
-        c.fill(Rect::new(x + i * 3, y + h - bh, 2, bh), col);
-    }
-}
-
 pub struct Hint<'a> {
     pub key: &'a str,
     pub label: &'a str,
@@ -1209,7 +1200,7 @@ pub enum Trailing<'a> {
     Choice(&'a str),
     /// A 0-100 level, changed with left and right: a short bar and a percent.
     Level(u8),
-    /// Wi-Fi: signal bars and a lock for a secured network.
+    /// Wi-Fi: the fan and a lock for a secured network. [fork] Was bars.
     Signal {
         level: u8,
         secure: bool,
@@ -1478,9 +1469,12 @@ fn row_body(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, selected: bool, dim: 
             right = tag(c, t, right, r, word, tone) - 8;
         }
         Trailing::Signal { level, secure } => {
-            let bars = Rect::new(right - 11, r.y + (r.h - 9) / 2, 11, 9);
-            signal_bars(c, bars.x, bars.y, bars.h, level, t.c.fg, t.c.border);
-            right -= 11 + 7;
+            // [fork begin] The same fan as the top bar, not four bars.
+            let off = mix(t.c.bg, t.c.muted, 110);
+            let y = r.y + (r.h - WIFI_FAN.len() as i32) / 2;
+            wifi_fan(c, right - WIFI_W, y, level, t.c.fg, off);
+            right -= WIFI_W + 7;
+            // [fork end]
             if secure {
                 let s = IconSize::Small as i32;
                 icon::draw(
@@ -2160,7 +2154,8 @@ fn trailing_w(t: &Theme, tr: &Trailing) -> i32 {
         Trailing::Toggle(_) => 30,
         Trailing::Choice(v) => t.f.small.measure(v) + 28,
         Trailing::Level(_) => 110,
-        Trailing::Signal { secure, .. } => 18 + if *secure { 18 } else { 0 },
+        // [fork] The fan is wider than the bars were.
+        Trailing::Signal { secure, .. } => WIFI_W + 7 + if *secure { 18 } else { 0 },
         Trailing::Check => 22,
         Trailing::Tag(w, _) => t.f.small_bold.measure(w) + 16,
     }
