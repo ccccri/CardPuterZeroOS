@@ -27,14 +27,37 @@ pub struct Battery {
     pub charging: bool,
 }
 
-/// Ten rows tall, so the bolt fits inside without cutting the outline.
-const BATTERY_W: i32 = 17;
-const BATTERY_H: i32 = 10;
+/// A filled pill with the percent inside, so the number takes no room of its
+/// own. 23x11 holds "100" in the bold digits below: taller, the pill looked
+/// heavy on the panel.
+const BATTERY_W: i32 = 23;
+const BATTERY_H: i32 = 11;
+/// Pixels cut from each end of a row, outermost rows first: round corners.
+const BATTERY_ROUND: [i32; 3] = [2, 1, 0];
+/// 5x7 digits with two pixel stems. One pixel strokes were faint on the
+/// panel, most where the fill's edge cuts through a digit.
+const DIGIT_W: i32 = 5;
+const DIGIT_H: i32 = 7;
+const DIGITS: [&[u8; 35]; 10] = [
+    b".###.##.####.####.####.####.##.###.",
+    b"..##..###...##...##...##...##.#####",
+    b".###.##.##...##..##..##..##...#####",
+    b"####....##...##.###....##...######.",
+    b"...##..###.######.#######...##...##",
+    b"#######...####....##...####.##.###.",
+    b".###.##...##...####.##.####.##.###.",
+    b"#####...##...##..##..##...##...##..",
+    b".###.##.####.##.###.##.####.##.###.",
+    b".###.##.####.##.####...##...##.###.",
+];
 
 /// The charging bolt, as tall as the room inside the outline. Drawn by
 /// hand: the smallest baked icon is 12 px.
 const BOLT_W: i32 = 5;
-const BOLT_H: i32 = BATTERY_H - 2;
+/// Its own height: the pill is a row taller than the bolt's room was.
+const BOLT_H: i32 = 8;
+/// What follows the pill: the nub, a gap and the bolt.
+const BOLT_ROOM: i32 = 3 + BOLT_W;
 const BOLT: [u8; (BOLT_W * BOLT_H) as usize] = pixel_mask(
     b"\
 ..###\
@@ -349,40 +372,71 @@ fn slot_visual(c: &mut Canvas, t: &Theme, r: Rect, v: &Visual) {
     }
 }
 
-/// Battery outline with fill and percentage, right-aligned to `right`.
-/// Returns its left edge.
+/// Filled up to the percent, right-aligned to `right`. Digits are cut out
+/// of the filled part and drawn in ink on the empty part. Returns its left
+/// edge.
 fn battery(c: &mut Canvas, t: &Theme, right: i32, r: Rect, b: Battery) -> i32 {
-    let label = Percent::new(b.percent);
-    let low = !b.charging && b.percent <= 5;
-    let ink = if low { t.c.critical } else { t.c.fg };
-    let x = text_right(c, t.f.small, right, r, label.as_str(), ink) - 4;
+    let percent = b.percent.min(100);
     let (w, h) = (BATTERY_W, BATTERY_H);
-    let bx = x - w - 2;
+    // The bolt sits after the nub: inside, it would cover the number. Its
+    // room is kept while it is away, so nothing moves on plugging in.
+    let bx = right - w - BOLT_ROOM;
     let by = r.y + (r.h - h) / 2;
+    // Nearly empty, the fill alone is a sliver: the whole pill turns.
+    let alarm = !b.charging && percent <= 5;
     let fill = if b.charging {
         t.c.accent
-    } else if b.percent <= 5 {
+    } else if percent <= 5 {
         t.c.critical
-    } else if b.percent <= 20 {
+    } else if percent <= 20 {
         t.c.warning
     } else {
         t.c.fg
     };
-    c.stroke_round_rect(Rect::new(bx, by, w, h), 1, t.c.muted);
-    c.fill(Rect::new(bx + w, by + (h - 4) / 2, 2, 4), t.c.muted);
-    let inner = w - 4;
-    let level = ((inner * b.percent.min(100) as i32) + 50) / 100;
-    c.fill(Rect::new(bx + 2, by + 2, level.max(1), h - 4), fill);
-    if b.charging {
-        let (ox, oy) = (bx + (w - BOLT_W) / 2, by + 1);
-        // A background ring parts the bolt from the fill. It stays inside
-        // the outline.
-        let room = Rect::new(bx + 1, by + 1, w - 2, h - 2);
-        for (i, _) in BOLT.iter().enumerate().filter(|(_, a)| **a != 0) {
-            let (x, y) = (ox + i as i32 % BOLT_W, oy + i as i32 / BOLT_W);
-            c.fill(Rect::new(x - 1, y - 1, 3, 3).intersect(&room), t.c.bg);
+    let empty = mix(t.c.bg, t.c.muted, crate::theme::UNLIT);
+    let level = ((w * percent as i32) + 50) / 100;
+    let edge = bx + if alarm { w } else { level.max(2) };
+    for row in 0..h {
+        let from_end = row.min(h - 1 - row) as usize;
+        let cut = BATTERY_ROUND.get(from_end).copied().unwrap_or(0);
+        let (x0, x1) = (bx + cut, bx + w - cut);
+        c.fill(Rect::new(x0, by + row, x1 - x0, 1), empty);
+        if edge > x0 {
+            c.fill(Rect::new(x0, by + row, edge.min(x1) - x0, 1), fill);
         }
-        c.mask8(ox, oy, BOLT_W, BOLT_H, &BOLT, t.c.fg);
+    }
+    let nub = if alarm || percent == 100 { fill } else { empty };
+    c.fill(Rect::new(bx + w, by + (h - 5) / 2, 2, 5), nub);
+
+    let all = [percent / 100, percent / 10 % 10, percent % 10];
+    let skip = match percent {
+        100 => 0,
+        10..=99 => 1,
+        _ => 2,
+    };
+    let n = 3 - skip;
+    let text_w = n as i32 * (DIGIT_W + 1) - 1;
+    let tx = bx + (w - text_w + 1) / 2;
+    let ty = by + (h - DIGIT_H + 1) / 2;
+    for (k, &d) in all[skip..].iter().enumerate() {
+        for (i, &p) in DIGITS[d as usize].iter().enumerate() {
+            if p == b'#' {
+                let x = tx + k as i32 * (DIGIT_W + 1) + i as i32 % DIGIT_W;
+                let y = ty + i as i32 / DIGIT_W;
+                let ink = if x < edge { t.c.bg } else { t.c.fg };
+                c.fill(Rect::new(x, y, 1, 1), ink);
+            }
+        }
+    }
+    if b.charging {
+        c.mask8(
+            bx + w + 3,
+            by + (h - BOLT_H) / 2,
+            BOLT_W,
+            BOLT_H,
+            &BOLT,
+            t.c.accent,
+        );
     }
     bx
 }
@@ -2169,26 +2223,46 @@ mod tests {
     }
 
     #[test]
-    fn charging_draws_a_bolt_inside_the_battery_and_moves_nothing() {
-        let bolt = BOLT.iter().filter(|&&a| a != 0).count();
+    fn charging_adds_a_bolt_after_the_pill_and_moves_nothing() {
         for p in PALETTES {
             let t = Theme::new(*p);
-            // At 5% and under the percent turns critical, which this does
-            // not count.
-            for percent in [15, 50, 100] {
+            for percent in [4, 15, 56, 100] {
                 let (on, off) = (bar(&t, percent, true), bar(&t, percent, false));
-                let ink = |c: &Canvas| c.pixels().iter().filter(|&&px| px == t.c.fg).count();
-                // Above 20% the fill itself is fg until charging turns it accent.
-                if percent <= 20 {
-                    assert_eq!(ink(&on), ink(&off) + bolt, "{} {percent}%", p.name);
-                }
                 let changed: Vec<i32> = (0..on.pixels().len())
                     .filter(|&i| on.pixels()[i] != off.pixels()[i])
                     .map(|i| i as i32 % t.m.width)
                     .collect();
                 let span = changed.iter().max().unwrap() - changed.iter().min().unwrap();
-                assert!(span < BATTERY_W, "{} {percent}%: {span}", p.name);
+                assert!(
+                    span < BATTERY_W + BOLT_ROOM,
+                    "{} {percent}%: {span}",
+                    p.name
+                );
             }
         }
     }
+
+    #[test]
+    fn a_nearly_empty_battery_turns_all_critical() {
+        for p in PALETTES {
+            let t = Theme::new(*p);
+            let red = |percent, charging| {
+                let c = bar(&t, percent, charging);
+                c.pixels().iter().filter(|&&px| px == t.c.critical).count() as i32
+            };
+            // More than half of the pill: the rest is the digit and the corners.
+            for percent in [1, 5] {
+                let n = red(percent, false);
+                assert!(n > BATTERY_W * BATTERY_H / 2, "{} {percent}%: {n}", p.name);
+            }
+            // Above 5% and on the charger, it does not.
+            for (percent, charging) in [(6, false), (4, true)] {
+                let n = red(percent, charging);
+                assert!(n < BATTERY_W * BATTERY_H / 2, "{} {percent}%: {n}", p.name);
+            }
+        }
+    }
+
+    // "100" and its two gaps fit inside the pill, checked as it compiles.
+    const _: () = assert!(3 * DIGIT_W + 2 <= BATTERY_W - 4 && DIGIT_H <= BATTERY_H - 4);
 }
