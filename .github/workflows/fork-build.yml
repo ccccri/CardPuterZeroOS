@@ -94,3 +94,12 @@ jobs:
           path: mockups/
           retention-days: 14
           if-no-files-found: warn
+      # The pictures docs/design.md shows, as the design example redraws them:
+      # what a change to the look has to commit.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: doc-pictures
+          path: docs/design/
+          retention-days: 14
+          if-no-files-found: warn
