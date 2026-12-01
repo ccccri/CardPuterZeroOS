@@ -31,6 +31,16 @@ The topics go on top of upstream as patches, and a daily workflow checks that
 they still do: [patches.md](patches.md). A topic joins the build when it is
 added to [topics.list](topics.list).
 
+## Before anything goes upstream
+
+Check the branch against all three of upstream's rule pages, not memory:
+`CLAUDE.md`, `CONTRIBUTING.md` and `docs/testing.md`. Their `ci` does not
+check all of it. Easy to miss: sizes and colour amounts belong in
+`theme.rs`; sentences stay under about 25 words, in docs and comments too; a
+new screen gets a mockup scene, so the design lint sees it; a public SDK
+function goes in `docs/sdk.md`; and numbers for speed and memory (PSS) come
+from a device.
+
 ## Speed
 
 The user of this fork asked to look after speed as the work goes on. Measure
