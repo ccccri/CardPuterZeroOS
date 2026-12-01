@@ -58,6 +58,14 @@ On 2026-11-30 the release is 0.5.2, and the patches were written on upstream
 next release that holds those commits turns the `release` target on. The trial
 stopped there, so `feat/boot-splash` has not been tried on 0.5.2.
 
+## Red since 2026-12-01: the boot screen
+
+Upstream `dev` (`03422bd`) added a boot splash of its own and the same
+network ordering change as our speed trial. `feat/boot-splash` now clashes in
+`crates/gh0st/src/main.rs` and `os/packages/gh0st/stage.sh`. The other three
+topics apply. It stays red until our boot screen is rebuilt on theirs, or
+left out. The device builds from before still work.
+
 ## When it fails
 
 GitHub marks the run red, the badge in the README turns red, and GitHub mails

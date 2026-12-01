@@ -117,3 +117,22 @@ so Phantom is one of the cases.
 
 The branch touches no file another of our branches needs. `feat/store` also
 edits `widgets.rs`, in different places; git merges the two without help.
+
+## The network list takes the fan too
+
+2026-12-01. The list in Settings still drew four bars (`Row::signal`). It
+draws the same fan now, so the two agree. `signal_bars` is removed from
+`widgets.rs` (a removal, so no `[fork]` mark stands where it was). The fan is
+2 px wider than the bars, and the width a row's label leaves for it grew to
+match. In the top bar, what is left of the fan sits 2 px further left.
+
+![Networks, with the fan](../img/pr-wifi/networks-after.png)
+
+Checked on simulator renders only, not on a device.
+
+## Offered upstream in two parts
+
+`pr/wifi` is the fan alone, on upstream `dev` at `03422bd`, without `[fork]`
+marks, with upstream's design pictures redrawn. The battery will be a pull
+request of its own. `pr/status-bar`, both together, is not going to be sent.
+
