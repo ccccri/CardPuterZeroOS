@@ -13,7 +13,7 @@ use gh0st_core::keys::{Keyboard, State};
 use gh0st_core::sound::Sound;
 use gh0st_core::{battery, child, job, rt, status};
 use gh0st_ui::theme::Tone;
-use gh0st_ui::widgets::{self, Battery, Hint, Look, Net, Status};
+use gh0st_ui::widgets::{self, Battery, Drain, Hint, Look, Net, Status};
 use gh0st_ui::{Canvas, Rect, Theme, theme};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -29,6 +29,9 @@ const BUSY_FRAME_MS: u64 = 60;
 const HOLD_MS: u64 = 700;
 /// A frame of the hold's fill.
 const HOLD_FRAME_MS: u64 = 40;
+/// The toast that Esc on the first page puts up. It draws as the hold
+/// popup, empty once the key is up.
+const EXIT_HINT: &str = "Hold to exit";
 /// Tab numbers for the top bar.
 const TABS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -237,6 +240,8 @@ pub(crate) struct Runtime {
     /// The menu row last picked, and the depth of the page it was on.
     menu_last: Option<(usize, u32)>,
     toast: Option<Toast>,
+    /// The exit popup on its way down after an early release.
+    drain: Option<Drain>,
     busy: Option<Busy>,
     /// The app asked to keep the screen on.
     pub awake: bool,
@@ -285,6 +290,7 @@ impl Runtime {
             taken: Vec::new(),
             menu_last: None,
             toast: None,
+            drain: None,
             busy: None,
             awake: false,
             hold: None,
@@ -968,7 +974,8 @@ impl Runtime {
             next: now + HOLD_FRAME_MS,
             pc: 0,
         });
-        self.show_toast("Hold to exit".into(), Tone::Info, now);
+        self.drain = None;
+        self.show_toast(EXIT_HINT.into(), Tone::Info, now);
     }
 
     fn press_chip(&mut self, top: usize, n: u8, code: u16, chip: Chip, now: u64) {
@@ -1034,6 +1041,10 @@ impl Runtime {
             self.toast = None;
             self.open_menu(0);
             return;
+        }
+        // The exit popup runs back down from where it got to.
+        if h.what == Held::Exit {
+            self.drain = Drain::new(h.pc, now);
         }
         if let (Held::Dialog, Overlay::Dialog { d, .. }) = (h.what, &self.overlay) {
             let say = format!("Hold to {}", d.held_word().unwrap_or(&d.yes));
@@ -1450,6 +1461,8 @@ impl Runtime {
                 false => b.since + BUSY_GRACE_MS,
             }),
             self.hold.as_ref().map(|h| h.next.min(h.start + HOLD_MS)),
+            // A popup running down needs its frames.
+            self.drain.filter(|_| draws).map(|d| d.at()),
             clock,
             battery,
             (!self.pending.is_empty()).then_some(0),
@@ -1474,6 +1487,14 @@ impl Runtime {
             self.call(owner, now, |p, cx| p.timer(Timer(id), cx));
         }
         self.hold_tick(now);
+        if let Some(d) = &mut self.drain {
+            if d.tick(now) {
+                self.dirty = true;
+            }
+            if d.done() {
+                self.drain = None;
+            }
+        }
         if let Some(b) = &mut self.busy {
             let first = !b.shown && now >= b.since + BUSY_GRACE_MS;
             if first || b.shown && now >= self.last_frame + BUSY_FRAME_MS {
@@ -1730,7 +1751,15 @@ impl Runtime {
                 .as_ref()
                 .filter(|h| h.what == Held::Exit)
                 .map(|h| h.pc);
-            widgets::toast(&mut self.canvas, &t, foot, toast.tone, &toast.text, held);
+            // Leaving has its own popup, in the accent.
+            if toast.text == EXIT_HINT {
+                // Held, then on its way down once the key is up, then empty.
+                let pc = held.or_else(|| self.drain.map(|d| d.pc())).unwrap_or(0);
+                let col = t.c.accent;
+                widgets::hold_popup(&mut self.canvas, &t, foot, col, "x", EXIT_HINT, pc);
+            } else {
+                widgets::toast(&mut self.canvas, &t, foot, toast.tone, &toast.text, held);
+            }
         }
     }
 }
@@ -2134,6 +2163,23 @@ mod tests {
             assert!(!d.quit(), "let go early: nothing happens");
             d.keys("down esc").wait(800);
             assert!(d.quit());
+        }
+
+        #[test]
+        fn the_exit_popup_keeps_the_design_rules_and_leaves_nothing_running() {
+            let (mut d, _) = probe(false, false);
+            // The probe's own chips break a rule: the popup must add nothing.
+            let before = d.lint();
+            d.keys("down esc").wait(300);
+            assert_eq!(d.toast(), Some("Hold to exit"));
+            assert_eq!(d.lint(), before);
+            d.keys("up esc").wait(10_000);
+            assert!(!d.quit());
+            // Once the fill has run down and the popup has gone, the page
+            // wakes as one that never saw it.
+            let (mut still, _) = probe(false, false);
+            still.wait(10_300);
+            assert_eq!(d.idle_wakes(600_000), still.idle_wakes(600_000));
         }
 
         #[test]

@@ -852,15 +852,29 @@ fn notes_first(t: &Theme) -> Canvas {
     c
 }
 
+// The hold popup, as the app SDK draws it for Esc.
+fn exit_popup(c: &mut Canvas, t: &Theme, pc: u8) {
+    let bottom = t.m.height - t.m.hint_h;
+    widgets::hold_popup(c, t, bottom, t.c.accent, "x", "Hold to exit", pc);
+}
+
 fn esc_tap(t: &Theme) -> Canvas {
     let mut c = notes_first(t);
-    toast(&mut c, t, Tone::Info, "Hold to exit", Some(0));
+    exit_popup(&mut c, t, 0);
     c
 }
 
 fn esc_hold(t: &Theme) -> Canvas {
     let mut c = notes_first(t);
-    toast(&mut c, t, Tone::Info, "Hold to exit", Some(60));
+    exit_popup(&mut c, t, 60);
+    c
+}
+
+fn power_hold(t: &Theme) -> Canvas {
+    let mut c = notes_first(t);
+    let bottom = t.m.height - t.m.hint_h;
+    let col = t.c.warning;
+    widgets::hold_popup(&mut c, t, bottom, col, "power", "Hold for power", 55);
     c
 }
 
@@ -1443,10 +1457,11 @@ fn main() {
         ("26-esc-tap", "Esc tapped on the first page", esc_tap, false),
         (
             "27-esc-hold",
-            "Esc held: the toast fills over 0.7 s",
+            "Esc held: the popup fills over 0.7 s",
             esc_hold,
             false,
         ),
+        ("27b-power-hold", "Esc held on home", power_hold, false),
         (
             "28-esc-hung",
             "app hung: banner takes the top bar",

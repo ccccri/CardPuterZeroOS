@@ -242,6 +242,10 @@ pub struct Metrics {
     /// A key pill in the hint bar, a card or a message.
     pub pill_h: i32,
     pub toast_h: i32,
+    /// The popup for a held key: its height, and the room between its edge
+    /// and the fill.
+    pub hold_h: i32,
+    pub hold_inset: i32,
     /// A card's space from its edge to the ink, top and bottom, and between
     /// its blocks: title, text, field, keys.
     pub card_pad: i32,
@@ -1095,6 +1099,8 @@ pub const CARDPUTER: Metrics = Metrics {
     chip_inset: 4,
     pill_h: 15,
     toast_h: 20,
+    hold_h: 36,
+    hold_inset: 3,
     card_pad: 10,
     card_gap: 6,
     card_inset: 12,
@@ -1175,6 +1181,9 @@ pub fn lit(c: Color) -> Color {
 pub fn shade(c: Color) -> Color {
     mix(c, GLOSS_SHADE, 50)
 }
+
+/// How far the screen behind the hold popup goes to black, of 255.
+pub const HOLD_DIM: u8 = 115;
 
 /// How far the foot under a raised thing is darkened.
 pub const FOOT: u8 = 80;

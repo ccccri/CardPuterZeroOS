@@ -282,11 +282,19 @@ On entry it says once how Esc works.
 | Fn and J | screenshot |
 | Fn and Esc | the Esc key itself, for vim and the like |
 
-A tap of Esc on an app's first page shows "Hold to exit". Holding it fills a
-bar along the toast's foot; at 0.7 s the app closes. The hold starts only on a
-press that began on the first page, so holding Esc through a Back never
-quits. If the app does not answer, the shell's banner appears at 1.5 s and it
-closes the app at 3 s.
+A tap of Esc on an app's first page shows "Hold to exit" in the hold popup.
+It is a capsule over the dimmed screen, with a badge for what will happen.
+Holding Esc grows the badge into a fill across the capsule, and the words
+change colour where it passes. At 0.7 s the app closes. Let go early and the
+fill runs back down at the pace it came. The empty popup stays for the rest
+of its time.
+
+Leaving fills in `accent`. Esc held on home shows "Hold for power" in the
+same popup, in `warning`. Keys held on the action bar keep their own bar.
+
+The hold starts only on a press that began on the first page, so holding Esc
+through a Back never quits. If the app does not answer, the shell's banner
+appears at 1.5 s and it closes the app at 3 s.
 
 ![Holding Esc](design/27-esc-hold.png)
 
