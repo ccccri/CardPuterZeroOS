@@ -131,7 +131,8 @@ An entry without a field code opens no files.
     keys held go up in it.
   - While either kind is in front, the shell holds the device's keyboard
     (`EVIOCGRAB`), so no other program reads it. It reads every key there
-    itself, for Fn+K, Esc held, the volume keys and the screen timeout.
+    itself, for Fn+K, Esc held, the volume and media keys, and the screen
+    timeout. A headset's consumer keys come from its own evdev node.
   - Only a stock app outside a sandbox (Isolation off) or with Direct
     keyboard reads the device's keyboard itself: the shell lets go of it then.
     That app must not grab it, or those keys stop working.

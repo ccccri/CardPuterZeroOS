@@ -8,6 +8,7 @@
 //! app's page forwarded over the link (`mouse.rs`, docs/apps.md).
 
 use crate::folder_card::{self, FolderCard};
+use crate::gesture::MediaGesture;
 use crate::hold::{HeldKey, LOCK_HOLD_MS, TabHold};
 use crate::home::{self, Entry, Home, Icon, Layout, Mode, Picture, Size};
 use crate::lock::{self, Lock};
@@ -20,6 +21,7 @@ use crate::services::{Said, Services, Which};
 use crate::sound::{self as sounds, Player};
 use crate::switcher::{Card, HoldTick, Switcher};
 use crate::tasks::{self, Task, Tasks};
+use crate::transport::{self, Transport};
 use gh0st_core::apps::{self, App, Dirs, IconRef};
 use gh0st_core::backlight::Backlight;
 use gh0st_core::battery::{self, LowBattery, Reading, Warning};
@@ -32,6 +34,7 @@ use gh0st_core::job::{self, Job};
 use gh0st_core::keyring::{Answer, ToDaemon, ToShell};
 use gh0st_core::keys::{self, Key, Keyboard, State, code};
 use gh0st_core::link::{self, Link};
+use gh0st_core::media_keys::{Event as MediaEvent, MediaKeys};
 use gh0st_core::notify::{self, Dismissed, Notice};
 use gh0st_core::password::{self, Account, Tries};
 use gh0st_core::pointer::{self, Kind as PointerKind, Pointers};
@@ -544,6 +547,12 @@ struct Shell {
     mouse_ok: bool,
     /// Mice and touchscreens on the device, while the shell reads them.
     pointers: Option<Pointers>,
+    /// A headset's volume and playback keys, while the shell reads them.
+    media: MediaKeys,
+    /// A headset's one central button, when it has no separate keys.
+    media_gesture: MediaGesture,
+    /// Playback keys over MPRIS, so they work behind an app and locked.
+    transport: Transport,
     cursor: Cursor,
     /// What the button's press landed on, until its release.
     press: Option<Press>,
@@ -632,6 +641,10 @@ impl Shell {
         };
         let t = Theme::sized(theme::named(config.palette_name()), w, h);
         let on_device = sim.is_none();
+        let mut media = MediaKeys::new(input.device_path());
+        if on_device {
+            media.open();
+        }
         // Without overlays (M5's driver) the shell has no mouse at all. A
         // driver from before slot 2 has no cursor: a touch works, a mouse
         // can't be aimed.
@@ -798,6 +811,9 @@ impl Shell {
             prompt_pid: 0,
             mouse_ok,
             pointers: None,
+            media,
+            media_gesture: MediaGesture::default(),
+            transport: Transport::default(),
             cursor: Cursor::new(cursor_slot),
             press: None,
             drag_to: None,
@@ -2112,6 +2128,8 @@ impl Shell {
         let mut steps = Vec::new();
         let mut moved = Vec::new();
         let mut pointer_fds = Vec::new();
+        let mut media_fds = Vec::new();
+        let mut media_keys: Vec<MediaEvent> = Vec::new();
         loop {
             self.sync_app_bar();
             self.sync_pointers();
@@ -2171,6 +2189,7 @@ impl Shell {
                 self.apps_lock_at(),
                 (self.low.warning() == Warning::Countdown).then_some(now + 1000),
                 self.input.next_at(),
+                self.media_gesture.next_at(),
                 shell
                     .then(|| match self.paced {
                         true => Some(now),
@@ -2216,6 +2235,16 @@ impl Shell {
             }
             let pointers_at = fds.len();
             fds.extend(pointer_fds.iter().map(|&fd| rt::pollfd(fd)));
+            // Each media device, then the watch, as `MediaKeys::fds`.
+            media_fds.clear();
+            self.media.fds(&mut media_fds);
+            let media_at = fds.len();
+            fds.extend(media_fds.iter().map(|&fd| rt::pollfd(fd)));
+            let transport_fd = self.transport.fd();
+            let transport_at = fds.len();
+            if let Some(fd) = transport_fd {
+                fds.push(rt::pollfd(fd));
+            }
             if let Err(e) = rt::wait(&mut fds, deadline) {
                 eprintln!("gh0st shell: poll: {e}");
                 return 1;
@@ -2289,6 +2318,19 @@ impl Shell {
             }
             if fds[services_at..pointers_at].iter().any(rt::readable) {
                 self.services_said();
+            }
+            media_keys.clear();
+            for (i, &fd) in media_fds.iter().enumerate() {
+                let revents = fds[media_at + i].revents;
+                if revents != 0 {
+                    self.media.ready(fd, revents, &mut media_keys);
+                }
+            }
+            for e in media_keys.drain(..) {
+                self.on_media_key(e, now);
+            }
+            if transport_fd.is_some() && fds[transport_at].revents != 0 {
+                self.transport.ready();
             }
             steps.clear();
             self.input.steps(now, rt::readable(&fds[0]), &mut steps);
@@ -2488,6 +2530,9 @@ impl Shell {
 
     fn on_timers(&mut self, now: u64) {
         self.player.tick(now);
+        if let Some(member) = self.media_gesture.tick(now) {
+            self.transport.send(member);
+        }
         if let Some(k) = self.kb.repeat_due(now) {
             self.on_key(k, now);
         }
@@ -4380,24 +4425,85 @@ impl Shell {
         self.global_key(k);
     }
 
+    /// A key on a headset. Its volume and mute work as the keyboard's do,
+    /// but say nothing while the screen is dark. Its transport keys go to
+    /// the player there too, without waking the screen.
+    fn on_media_key(&mut self, e: MediaEvent, now: u64) {
+        if e.value == 2 {
+            return;
+        }
+        // One central button: the shell gives it short, double and long.
+        if e.gesture && e.code == 164 {
+            if let Some(member) = self.media_gesture.key(e.value, now) {
+                self.transport.send(member);
+            }
+            return;
+        }
+        let state = if e.value == 1 {
+            State::Press
+        } else {
+            State::Release
+        };
+        let code = e.code;
+        if self.screen == Screen::Off {
+            if state == State::Press {
+                match code {
+                    code::VOLUMEUP => {
+                        self.volume_key(true, false);
+                    }
+                    code::VOLUMEDOWN => {
+                        self.volume_key(false, false);
+                    }
+                    code::MUTE => {
+                        self.mute_key(false);
+                    }
+                    _ => {
+                        if let Some(member) = transport::member(code) {
+                            self.transport.send(member);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        let k = Key {
+            code,
+            state,
+            ch: None,
+            text: None,
+            shift: false,
+            ctrl: false,
+            alt: false,
+            fn_: false,
+        };
+        self.global_key(&k);
+    }
+
     /// Keys that work everywhere, apps included: brightness, volume, mute,
-    /// screenshot.
+    /// screenshot, and the player's transport keys.
     fn global_key(&mut self, k: &Key) -> bool {
         if k.state == State::Release {
-            return matches!(
-                k.code,
-                code::BRIGHTNESSUP
-                    | code::BRIGHTNESSDOWN
-                    | code::VOLUMEUP
-                    | code::VOLUMEDOWN
-                    | code::MUTE
-                    | code::SYSRQ
-                    | code::PRINT
-            );
+            return keys::media_key(k.code)
+                || matches!(
+                    k.code,
+                    code::BRIGHTNESSUP
+                        | code::BRIGHTNESSDOWN
+                        | code::VOLUMEUP
+                        | code::VOLUMEDOWN
+                        | code::MUTE
+                        | code::SYSRQ
+                        | code::PRINT
+                );
         }
         if is_screenshot(k) && k.state == State::Press {
             let msg = screenshot_message(self.screenshot());
             self.toast(msg);
+            return true;
+        }
+        if let Some(member) = transport::member(k.code) {
+            if k.state == State::Press {
+                self.transport.send(member);
+            }
             return true;
         }
         match k.code {
@@ -4411,34 +4517,43 @@ impl Shell {
                 }
                 true
             }
-            code::VOLUMEUP | code::VOLUMEDOWN => {
-                let step = if k.code == code::VOLUMEUP {
-                    config::VOLUME_STEP
-                } else {
-                    -config::VOLUME_STEP
-                };
-                let v = (self.volume.unwrap_or(50) as i32 + step).clamp(0, 100) as u8;
-                self.apply_volume(v);
-                let label = if self.muted == Some(true) {
-                    "Muted"
-                } else {
-                    "Volume"
-                };
-                self.show_level("volume-2", label, v);
-                true
-            }
-            code::MUTE => {
-                let muted = !self.muted.unwrap_or(false);
-                self.apply_mute(muted);
-                match (muted, self.volume) {
-                    (true, v) => self.show_level("volume-x", "Muted", v.unwrap_or(0)),
-                    (false, Some(v)) => self.show_level("volume-2", "Volume", v),
-                    (false, None) => self.toast("Sound on"),
-                }
-                true
-            }
+            code::VOLUMEUP => self.volume_key(true, true),
+            code::VOLUMEDOWN => self.volume_key(false, true),
+            code::MUTE => self.mute_key(true),
             _ => false,
         }
+    }
+
+    fn volume_key(&mut self, up: bool, show: bool) -> bool {
+        let step = if up {
+            config::VOLUME_STEP
+        } else {
+            -config::VOLUME_STEP
+        };
+        let v = (self.volume.unwrap_or(50) as i32 + step).clamp(0, 100) as u8;
+        self.apply_volume(v);
+        if show {
+            let label = if self.muted == Some(true) {
+                "Muted"
+            } else {
+                "Volume"
+            };
+            self.show_level("volume-2", label, v);
+        }
+        true
+    }
+
+    fn mute_key(&mut self, show: bool) -> bool {
+        let muted = !self.muted.unwrap_or(false);
+        self.apply_mute(muted);
+        if show {
+            match (muted, self.volume) {
+                (true, v) => self.show_level("volume-x", "Muted", v.unwrap_or(0)),
+                (false, Some(v)) => self.show_level("volume-2", "Volume", v),
+                (false, None) => self.toast("Sound on"),
+            }
+        }
+        true
     }
 
     /// An app of ours reads the mice itself: the Desktop's sway.

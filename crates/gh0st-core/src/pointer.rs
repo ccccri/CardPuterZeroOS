@@ -544,7 +544,7 @@ impl Open {
     }
 }
 
-const INPUT_DIR: &str = "/dev/input";
+pub(crate) const INPUT_DIR: &str = "/dev/input";
 
 /// Every pointer in `/dev/input`, and the watch that finds new ones.
 pub struct Pointers {
@@ -714,7 +714,7 @@ impl Pointers {
     }
 }
 
-fn is_event(p: &Path) -> bool {
+pub(crate) fn is_event(p: &Path) -> bool {
     p.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.starts_with("event"))
@@ -722,7 +722,7 @@ fn is_event(p: &Path) -> bool {
 
 /// inotify on `dir`: nodes made, removed, or given to the input group.
 #[cfg(target_os = "linux")]
-fn watch_dir(dir: &Path) -> Option<std::fs::File> {
+pub(crate) fn watch_dir(dir: &Path) -> Option<std::fs::File> {
     use std::os::fd::FromRawFd;
     use std::os::unix::ffi::OsStrExt;
     let mut c = dir.as_os_str().as_bytes().to_vec();
@@ -741,7 +741,7 @@ fn watch_dir(dir: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn watch_dir(_: &Path) -> Option<std::fs::File> {
+pub(crate) fn watch_dir(_: &Path) -> Option<std::fs::File> {
     None
 }
 

@@ -5,6 +5,7 @@
 
 pub mod drives;
 pub mod folder_card;
+pub mod gesture;
 pub mod hold;
 pub mod home;
 pub mod lock;
@@ -19,3 +20,4 @@ pub mod services;
 pub mod sound;
 pub mod switcher;
 pub mod tasks;
+pub mod transport;

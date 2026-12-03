@@ -29,6 +29,7 @@ pub mod json;
 pub mod keyring;
 pub mod keys;
 pub mod link;
+pub mod media_keys;
 pub mod mime;
 pub mod notify;
 pub mod password;
