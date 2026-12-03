@@ -280,6 +280,15 @@
       "name": "m5stack-linux-dtoverlays",
       "url": "https://github.com/m5stack/m5stack-linux-dtoverlays.git",
       "commit": "a3fd3e83c0247e16e194e7e40f7fc1f5be933dd4"
+    },
+    {
+      "name": "cardputerzero-pi-gen",
+      "url": "https://github.com/CardputerZero/pi-gen.git",
+      "commit": "b484ab6674cee45c8dcf22473349cfd4850fccd7",
+      "files": {
+        "stage2/05-cardputerzero/files/start.elf": "f5baaa1f16918a4f2f8a83c5e762d6134bb8f9348855ba6ef56498ccf65378dc",
+        "stage2/05-cardputerzero/files/fixup.dat": "c70883de67d4e02919830c5084fcfe2de058ec80748cb57d5dd9bebd48fb4be5"
+      }
     }
   ]
 }

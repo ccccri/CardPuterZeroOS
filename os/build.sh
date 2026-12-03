@@ -64,7 +64,10 @@ firmware=$(git -C "$root" log -1 --format=%ct \
     -G'(raspi-firmware|firmware-brcm80211|bluez-firmware)' -- os/lock.json)
 m5=$(git -C "$root" log -1 --format=%ct -S"$(jq -r \
     '.git[] | select(.name == "m5stack-linux-dtoverlays") | .commit' "$lock")" -- os/lock.json)
-GH0ST_PANEL_STAMP=$(max "$panel" "$firmware" "$m5")
+# M5's start.elf comes from their image build.
+pigen=$(git -C "$root" log -1 --format=%ct -S"$(jq -r \
+    '.git[] | select(.name == "cardputerzero-pi-gen") | .commit' "$lock")" -- os/lock.json)
+GH0ST_PANEL_STAMP=$(max "$panel" "$firmware" "$m5" "$pigen")
 # gh0st-wifi: its own files and the firmware packages it takes files from.
 wifi=$(changed '%ct' os/packages/gh0st-wifi)
 wifi_fw=$(git -C "$root" log -1 --format=%ct \

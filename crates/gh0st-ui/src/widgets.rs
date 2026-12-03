@@ -2229,15 +2229,15 @@ pub fn progress_bar(
     }
 }
 
-/// The boot splash, the whole screen: the mark and under it a bar, centred
-/// as one group. With a phase the bar moves; without it, it rests empty.
-/// Returns the bar, the only part that changes between frames.
+/// The boot splash, the whole screen: the mark centred and under it a bar.
+/// The firmware draws the mark alone in the same place before the kernel.
+/// With a phase the bar moves; without it, it rests empty. Returns the bar,
+/// the only part that changes between frames.
 pub fn splash(c: &mut Canvas, t: &Theme, phase: Option<u8>) -> Rect {
     let s = IconSize::Splash as i32;
     let (w, h) = (c.width(), c.height());
     let (top, bottom) = icon::icon(LOGO, IconSize::Splash).map_or((0, s), |m| m.ink_rows());
-    let group = bottom - top + t.m.splash_gap + t.m.progress_bar_h;
-    let y = (h - group) / 2 - top;
+    let y = (h - (bottom - top)) / 2 - top;
     let all = c.bounds();
     c.fill(all, t.c.bg);
     icon::draw(c, LOGO, IconSize::Splash, (w - s) / 2, y, t.c.fg);

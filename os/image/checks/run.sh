@@ -136,6 +136,20 @@ if fdtoverlay -i "$build/bootfs/bcm2710-rpi-cm0.dtb" -o "$build/cm0-v5.dtb" \
 else
     bad "the Wi-Fi node has no country map"
 fi
+# M5's start.elf and fixup.dat, a pair, and the splash config.txt names.
+m5fw=$(jq -r '.git[] | select(.name == "cardputerzero-pi-gen") | .files | to_entries[] |
+    "\(.value)  \(.key | split("/") | last)"' "$LOCK")
+if (cd "$build/bootfs" && echo "$m5fw" | sha256sum -c --quiet 2>/dev/null); then
+    ok "M5's start.elf and fixup.dat"
+else
+    bad "start.elf or fixup.dat is not M5's"
+fi
+splash=$(sed -n 's/^splash_screen=//p' "$build/bootfs/config.txt")
+if [ -n "$splash" ] && [ -s "$build/bootfs/$splash" ]; then
+    ok "the firmware splash is present"
+else
+    bad "splash_screen missing or its file absent"
+fi
 
 # The rest needs the tree: extract it once.
 tree=$build/tree
