@@ -34,6 +34,7 @@ pub mod media_keys;
 pub mod mime;
 pub mod notify;
 pub mod password;
+pub mod player;
 pub mod pointer;
 pub mod procfs;
 pub mod recent;

@@ -21,7 +21,6 @@ use crate::services::{Said, Services, Which};
 use crate::sound::{self as sounds, Player};
 use crate::switcher::{Card, HoldTick, Switcher};
 use crate::tasks::{self, Task, Tasks};
-use crate::transport::{self, Transport};
 use gh0st_core::apps::{self, App, Dirs, IconRef};
 use gh0st_core::backlight::Backlight;
 use gh0st_core::battery::{self, LowBattery, Reading, Warning};
@@ -35,6 +34,7 @@ use gh0st_core::keyring::{Answer, ToDaemon, ToShell};
 use gh0st_core::keys::{self, Key, Keyboard, State, code};
 use gh0st_core::link::{self, Link};
 use gh0st_core::media_keys::{Event as MediaEvent, MediaKeys};
+use gh0st_core::player::{self as playing, Playing, Verb};
 use gh0st_core::notify::{self, Dismissed, Notice};
 use gh0st_core::password::{self, Account, Tries};
 use gh0st_core::pointer::{self, Kind as PointerKind, Pointers};
@@ -551,8 +551,8 @@ struct Shell {
     media: MediaKeys,
     /// A headset's one central button, when it has no separate keys.
     media_gesture: MediaGesture,
-    /// Playback keys over MPRIS, so they work behind an app and locked.
-    transport: Transport,
+    /// What plays, as `gh0st session` last said: for the lock screen.
+    playing: Option<Playing>,
     cursor: Cursor,
     /// What the button's press landed on, until its release.
     press: Option<Press>,
@@ -813,7 +813,7 @@ impl Shell {
             pointers: None,
             media,
             media_gesture: MediaGesture::default(),
-            transport: Transport::default(),
+            playing: None,
             cursor: Cursor::new(cursor_slot),
             press: None,
             drag_to: None,
@@ -1207,6 +1207,12 @@ impl Shell {
                             self.ask_account(id, pid.parse().unwrap_or(0), app);
                         }
                     }
+                    Some(playing::LINE) => {
+                        self.playing = Playing::parse(&m[1..]);
+                        if self.screen == Screen::Locked {
+                            self.dirty = true;
+                        }
+                    }
                     Some("lowmem") => {
                         if let Some(level) = m.get(1) {
                             self.low_memory(level);
@@ -1483,6 +1489,11 @@ impl Shell {
             Which::Session => {
                 self.front_told = -1;
                 self.drop_portal();
+                // The new one says again what plays.
+                self.playing = None;
+                if self.screen == Screen::Locked {
+                    self.dirty = true;
+                }
             }
             Which::Keyring => {
                 self.keyring_open = false;
@@ -2240,11 +2251,6 @@ impl Shell {
             self.media.fds(&mut media_fds);
             let media_at = fds.len();
             fds.extend(media_fds.iter().map(|&fd| rt::pollfd(fd)));
-            let transport_fd = self.transport.fd();
-            let transport_at = fds.len();
-            if let Some(fd) = transport_fd {
-                fds.push(rt::pollfd(fd));
-            }
             if let Err(e) = rt::wait(&mut fds, deadline) {
                 eprintln!("gh0st shell: poll: {e}");
                 return 1;
@@ -2328,9 +2334,6 @@ impl Shell {
             }
             for e in media_keys.drain(..) {
                 self.on_media_key(e, now);
-            }
-            if transport_fd.is_some() && fds[transport_at].revents != 0 {
-                self.transport.ready();
             }
             steps.clear();
             self.input.steps(now, rt::readable(&fds[0]), &mut steps);
@@ -2530,8 +2533,8 @@ impl Shell {
 
     fn on_timers(&mut self, now: u64) {
         self.player.tick(now);
-        if let Some(member) = self.media_gesture.tick(now) {
-            self.transport.send(member);
+        if let Some(v) = self.media_gesture.tick(now) {
+            self.player_verb(v);
         }
         if let Some(k) = self.kb.repeat_due(now) {
             self.on_key(k, now);
@@ -4425,6 +4428,7 @@ impl Shell {
         self.global_key(k);
     }
 
+
     /// A key on a headset. Its volume and mute work as the keyboard's do,
     /// but say nothing while the screen is dark. Its transport keys go to
     /// the player there too, without waking the screen.
@@ -4442,8 +4446,8 @@ impl Shell {
                 one_button: true,
                 ..
             } => {
-                if let Some(member) = self.media_gesture.key(value, now) {
-                    self.transport.send(member);
+                if let Some(v) = self.media_gesture.key(value, now) {
+                    self.player_verb(v);
                 }
                 return;
             }
@@ -4467,8 +4471,8 @@ impl Shell {
                         self.mute_key(false);
                     }
                     _ => {
-                        if let Some(member) = transport::member(code) {
-                            self.transport.send(member);
+                        if let Some(v) = Verb::of_key(code) {
+                            self.player_verb(v);
                         }
                     }
                 }
@@ -4509,9 +4513,9 @@ impl Shell {
             self.toast(msg);
             return true;
         }
-        if let Some(member) = transport::member(k.code) {
+        if let Some(v) = Verb::of_key(k.code) {
             if k.state == State::Press {
-                self.transport.send(member);
+                self.player_verb(v);
             }
             return true;
         }
@@ -4531,6 +4535,15 @@ impl Shell {
             code::MUTE => self.mute_key(true),
             _ => false,
         }
+    }
+
+    /// A media key's meaning, to whichever player `gh0st session` shows.
+    /// Nothing plays, or no session: nothing happens.
+    fn player_verb(&mut self, v: Verb) {
+        if self.debug || self.sim {
+            eprintln!("gh0st shell: player {}", v.word());
+        }
+        self.services.say_session(&[playing::LINE, v.word()]);
     }
 
     fn volume_key(&mut self, up: bool, show: bool) -> bool {

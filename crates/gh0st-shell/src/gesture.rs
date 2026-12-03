@@ -2,6 +2,8 @@
 //! and stop keys. Others send only play or pause, so the shell times the
 //! press: one tap is next, two are previous, a hold is stop.
 
+use gh0st_core::player::Verb;
+
 /// A second press within this makes a double tap.
 pub const DOUBLE_MS: u64 = 350;
 /// A press held this long is stop.
@@ -18,8 +20,8 @@ pub struct MediaGesture {
 }
 
 impl MediaGesture {
-    /// A press or release. `Some` is the MPRIS method to call now.
-    pub fn key(&mut self, value: i32, now: u64) -> Option<&'static str> {
+    /// A press or release. `Some` is what to ask of the player now.
+    pub fn key(&mut self, value: i32, now: u64) -> Option<Verb> {
         match value {
             1 => {
                 if self.down.is_some() {
@@ -27,7 +29,7 @@ impl MediaGesture {
                 }
                 if self.single.take().is_some() {
                     self.handled = true;
-                    return Some("Previous");
+                    return Some(Verb::Previous);
                 }
                 self.down = Some(now);
                 self.handled = false;
@@ -50,17 +52,17 @@ impl MediaGesture {
     }
 
     /// A timer: a held press becomes stop, a short one becomes next.
-    pub fn tick(&mut self, now: u64) -> Option<&'static str> {
+    pub fn tick(&mut self, now: u64) -> Option<Verb> {
         if let Some(t) = self.down
             && now >= t + LONG_MS
         {
             self.down = None;
             self.handled = true;
-            return Some("Stop");
+            return Some(Verb::Stop);
         }
         if self.single.is_some_and(|at| now >= at) {
             self.single = None;
-            return Some("Next");
+            return Some(Verb::Next);
         }
         None
     }
@@ -90,19 +92,19 @@ mod tests {
         assert_eq!(g.key(0, 1100), None);
         assert_eq!(g.next_at(), Some(1450));
         assert_eq!(g.tick(1449), None);
-        assert_eq!(g.tick(1450), Some("Next"));
+        assert_eq!(g.tick(1450), Some(Verb::Next));
         assert_eq!(g.next_at(), None);
 
         assert_eq!(g.key(1, 2000), None);
         assert_eq!(g.key(0, 2050), None);
-        assert_eq!(g.key(1, 2100), Some("Previous"));
+        assert_eq!(g.key(1, 2100), Some(Verb::Previous));
         assert_eq!(g.key(0, 2150), None);
         assert_eq!(g.next_at(), None);
 
         assert_eq!(g.key(1, 3000), None);
         assert_eq!(g.next_at(), Some(3700));
         assert_eq!(g.tick(3699), None);
-        assert_eq!(g.tick(3700), Some("Stop"));
+        assert_eq!(g.tick(3700), Some(Verb::Stop));
         assert_eq!(g.key(0, 3800), None);
         assert_eq!(g.next_at(), None);
     }
@@ -111,7 +113,7 @@ mod tests {
     fn a_press_that_ends_after_the_long_time_is_stop_once() {
         let mut g = MediaGesture::default();
         assert_eq!(g.key(1, 1000), None);
-        assert_eq!(g.tick(1700), Some("Stop"));
+        assert_eq!(g.tick(1700), Some(Verb::Stop));
         assert_eq!(g.tick(2000), None);
         assert_eq!(g.key(0, 2000), None);
     }
