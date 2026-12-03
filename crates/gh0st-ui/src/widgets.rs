@@ -2362,6 +2362,50 @@ fn trailing_w(t: &Theme, tr: &Trailing) -> i32 {
     }
 }
 
+/// The lock's line at rest, on the note's pane: its icon and text, cut to
+/// fit, then the note, with the bell when it counts notifications.
+fn lock_line(
+    c: &mut Canvas,
+    t: &Theme,
+    y: i32,
+    (icon_name, text): (&str, &str),
+    note: Option<(Tone, &str)>,
+    bell: bool,
+) {
+    let f = t.f.small;
+    let s = IconSize::Tiny as i32;
+    let (gap, pad) = (t.m.lock_icon_gap, t.m.lock_pane_pad);
+    let note_w = note.map_or(0, |(_, n)| {
+        2 * gap + f.measure(n) + if bell { s + gap } else { 0 }
+    });
+    let room = t.m.width - 2 * (t.m.margin + pad) - s - gap - note_w;
+    let tw = f.measure(text).min(room.max(0));
+    let total = s + gap + tw + note_w;
+    let mut x = (t.m.width - total) / 2;
+    let h = t.m.field_note_h;
+    c.pane(
+        Rect::new(x - pad, y, total + 2 * pad, h + 2),
+        t.m.radius_large,
+        t.c.surface,
+    );
+    let icon_y = y + (h - s) / 2 + 1;
+    icon::draw(c, icon_name, IconSize::Tiny, x, icon_y, t.c.accent);
+    x += s + gap;
+    text_in(c, f, Rect::new(x, y + 1, tw, h), text, t.c.fg);
+    x += tw + 2 * gap;
+    if let Some((tone, n)) = note {
+        if bell {
+            icon::draw(c, "bell", IconSize::Tiny, x, icon_y, t.c.accent);
+            x += s + gap;
+        }
+        let col = match tone {
+            Tone::Info => soft(t),
+            _ => t.c.tone(tone),
+        };
+        text_in(c, f, Rect::new(x, y + 1, f.measure(n), h), n, col);
+    }
+}
+
 /// What the lock screen shows.
 pub struct Lock<'a> {
     pub clock: &'a str,
@@ -2376,6 +2420,9 @@ pub struct Lock<'a> {
     pub note: Option<(Tone, &'a str)>,
     /// The note says how many notifications wait: a bell goes before it.
     pub bell: bool,
+    /// At rest, a line of its own under the date, such as what plays: an
+    /// icon and one line of text, cut to fit. The note goes at its end.
+    pub line: Option<(&'static str, &'a str)>,
 }
 
 /// The lock screen: the time, large, the date, and how to get back in: Tab
@@ -2420,7 +2467,9 @@ pub fn lock_screen(c: &mut Canvas, t: &Theme, s: &Status, l: &Lock) {
         }
         None => field.y,
     };
-    if let Some((tone, text)) = l.note {
+    if let (None, Some((icon_name, text))) = (l.field, l.line) {
+        lock_line(c, t, note_y, (icon_name, text), l.note, l.bell);
+    } else if let Some((tone, text)) = l.note {
         let col = match tone {
             Tone::Info => soft(t),
             _ => t.c.tone(tone),
@@ -2435,17 +2484,19 @@ pub fn lock_screen(c: &mut Canvas, t: &Theme, s: &Status, l: &Lock) {
             Tone::Info => None,
             _ => Some(tone.icon()),
         };
-        let total = tw + if icon_name.is_some() { s + 4 } else { 0 };
+        let gap = t.m.lock_icon_gap;
+        let total = tw + if icon_name.is_some() { s + gap } else { 0 };
         let mut x = (t.m.width - total) / 2;
         let nr = Rect::new(x, note_y, total, t.m.field_note_h);
         if at_rest {
-            let pr = Rect::new(nr.x - 9, nr.y, nr.w + 18, nr.h + 2);
+            let pad = t.m.lock_pane_pad;
+            let pr = Rect::new(nr.x - pad, nr.y, nr.w + 2 * pad, nr.h + 2);
             c.pane(pr, t.m.radius_large, t.c.surface);
         }
         if let Some(name) = icon_name {
             let ink = if l.bell { t.c.accent } else { col };
             icon::draw(c, name, IconSize::Tiny, x, nr.y + (nr.h - s) / 2 + 1, ink);
-            x += s + 4;
+            x += s + gap;
         }
         text_in(c, t.f.small, Rect::new(x, nr.y + 1, tw, nr.h), text, col);
     }

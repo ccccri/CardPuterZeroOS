@@ -319,6 +319,10 @@ pub struct Metrics {
     /// the lock, the time, the date and the field.
     pub lock_field_w: i32,
     pub lock_gap: i32,
+    /// The pane under the date at rest: the space each side of its ink,
+    /// and from an icon to its text.
+    pub lock_pane_pad: i32,
+    pub lock_icon_gap: i32,
     /// A full-screen page's side rails, beside a 4:3 picture as tall as the
     /// screen. The menu chip of `Bars::full` stands in the right one.
     pub rail_w: i32,
@@ -1319,6 +1323,8 @@ pub const CARDPUTER: Metrics = Metrics {
     field_gap: 6,
     lock_field_w: 172,
     lock_gap: 7,
+    lock_pane_pad: 9,
+    lock_icon_gap: 4,
     // (320 - 170 * 4 / 3) / 2: what a 226x170 picture leaves each side.
     rail_w: 47,
     rail_top: 2,

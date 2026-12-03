@@ -8,6 +8,7 @@
 //!
 //! Both env vars are optional.
 
+use gh0st_core::player::Playing;
 use gh0st_core::usage::{AppUsage, SystemUsage};
 use gh0st_shell::home::{self, Entry, Home, Icon, Layout, Size};
 use gh0st_shell::power::Power;
@@ -298,6 +299,32 @@ fn lock(t: &Theme, field: Option<usize>, ready: bool, note: Option<(Tone, &str)>
         ready,
         note,
         bell: note.is_some_and(|(_, n)| n.ends_with("notifications")),
+        line: None,
+    };
+    let mut c = grounded(t, true);
+    widgets::lock_screen(&mut c, t, &s, &l);
+    c
+}
+
+/// The lock at rest with what plays, and `waiting` notices.
+fn lock_playing(t: &Theme, on: bool, title: &str, artist: &str, waiting: usize) -> Canvas {
+    let mut s = status(&[], None, "");
+    s.clock = "";
+    let p = Playing {
+        on,
+        title: title.into(),
+        artist: artist.into(),
+    };
+    let (icon, text) = gh0st_shell::lock::playing_line(&p);
+    let count = waiting.to_string();
+    let l = widgets::Lock {
+        clock: "14:32",
+        date: "Sunday 22 November",
+        field: None,
+        ready: true,
+        note: (waiting > 0).then_some((Tone::Info, count.as_str())),
+        bell: waiting > 0,
+        line: Some((icon, &text)),
     };
     let mut c = grounded(t, true);
     widgets::lock_screen(&mut c, t, &s, &l);
@@ -632,6 +659,18 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
                 (
                     "lock-notices",
                     lock(&t, None, true, Some((Tone::Info, "2 notifications"))),
+                ),
+                (
+                    "lock-playing",
+                    lock_playing(&t, true, "Midnight City", "M83", 0),
+                ),
+                (
+                    "lock-paused",
+                    lock_playing(&t, false, "Bohemian Rhapsody (Remastered 2011)", "Queen", 0),
+                ),
+                (
+                    "lock-playing-notices",
+                    lock_playing(&t, true, "Midnight City", "M83", 2),
                 ),
                 ("home-menu-lock", home_menu(&t, stock, 5, None)),
                 ("home-menu-folder", home_menu(&t, stock, 1, None)),

@@ -287,6 +287,7 @@ pub(crate) struct Runtime {
     pub in_use: bool,
     /// `mouse` as last sent.
     takes_mouse: bool,
+    takes_media_keys: bool,
     /// How many times the page asked the device to lock: for tests.
     pub lock_asks: u32,
     /// And to unlock.
@@ -362,6 +363,7 @@ impl Runtime {
             awake: false,
             in_use: false,
             takes_mouse: false,
+            takes_media_keys: false,
             lock_asks: 0,
             unlock_asks: 0,
             hold: None,
@@ -655,6 +657,13 @@ impl Runtime {
                     }
                 }
                 Request::TakesMouse(_) => {}
+                Request::TakesMediaKeys(on) if on != self.takes_media_keys => {
+                    self.takes_media_keys = on;
+                    if let Some(l) = &self.link {
+                        l.send(&["media", if on { "1" } else { "0" }]);
+                    }
+                }
+                Request::TakesMediaKeys(_) => {}
                 Request::UnlockDevice(mut pw) => {
                     self.unlock_asks += 1;
                     if let Some(l) = &self.link {

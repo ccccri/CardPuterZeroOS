@@ -136,8 +136,10 @@ fn a_phone_is_let_go_when_the_app_goes_behind() {
         Open::Session(TYPE),
     );
     let mut d = Driver::new(app);
-    d.wait(50).pause();
+    d.listen().wait(50).pause();
     assert_eq!(log.borrow().disconnects, [phone]);
+    // With no computer, Fn+Q, W and E play the device's own music.
+    assert!(d.heard().iter().any(|m| m == "media 0"), "kept");
 }
 
 #[test]

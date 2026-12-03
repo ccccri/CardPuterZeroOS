@@ -35,6 +35,11 @@ pub mod code {
     pub const MUTE: u16 = 113;
     pub const VOLUMEDOWN: u16 = 114;
     pub const VOLUMEUP: u16 = 115;
+    /// Fn+E, Fn+Q and Fn+W send the first three; a headset may send all four.
+    pub const NEXTSONG: u16 = 163;
+    pub const PLAYPAUSE: u16 = 164;
+    pub const PREVIOUSSONG: u16 = 165;
+    pub const STOPCD: u16 = 166;
     pub const SYSRQ: u16 = 99;
     pub const COMPOSE: u16 = 127;
     pub const PRINT: u16 = 210;
@@ -45,6 +50,7 @@ pub mod code {
     /// kernel driver applies their layers itself, so Fn+F arrives as Up.
     pub const FN_M5: u16 = 389;
     pub const SYM_M5: u16 = 383;
+    pub const A: u16 = 30;
     pub const F: u16 = 33;
     pub const X: u16 = 45;
     pub const Z: u16 = 44;
@@ -238,6 +244,10 @@ pub fn code_for_name(name: &str) -> Option<u16> {
         "volup" => code::VOLUMEUP,
         "voldown" => code::VOLUMEDOWN,
         "mute" => code::MUTE,
+        "playpause" => code::PLAYPAUSE,
+        "next" => code::NEXTSONG,
+        "previous" => code::PREVIOUSSONG,
+        "stop" => code::STOPCD,
         "brightup" => code::BRIGHTNESSUP,
         "brightdown" => code::BRIGHTNESSDOWN,
         "print" => code::PRINT,
@@ -485,7 +495,7 @@ pub fn os_key(c: u16) -> bool {
 
 /// Next, play or pause, previous and stop: Fn+Q, W and E.
 pub fn media_key(c: u16) -> bool {
-    (163..=166).contains(&c)
+    (code::NEXTSONG..=code::STOPCD).contains(&c)
 }
 
 fn is_modifier(code: u16) -> bool {

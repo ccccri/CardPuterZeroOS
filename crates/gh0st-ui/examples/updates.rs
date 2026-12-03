@@ -1026,6 +1026,7 @@ fn n_lock(t: &Theme) -> Canvas {
         ready: false,
         note: Some((Tone::Info, "2 notifications")),
         bell: true,
+        line: None,
     };
     widgets::lock_screen(&mut c, t, &s, &l);
     c
