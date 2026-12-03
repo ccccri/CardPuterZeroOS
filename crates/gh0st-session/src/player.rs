@@ -44,7 +44,7 @@ struct Player {
     status: Status,
     title: String,
     artist: String,
-    /// When it last turned Playing or Paused: the newest shows.
+    /// When it came or last turned Playing or Paused: the newest shows.
     since: u64,
 }
 
@@ -163,7 +163,8 @@ impl Players {
         })
     }
 
-    /// The shown player's name and the MPRIS method for `v`.
+    /// The name a key goes to and the MPRIS method for `v`. The player
+    /// that shows, else the newest stopped one, so play starts it again.
     pub fn call(&self, v: Verb) -> Option<(&str, &'static str)> {
         let member = match v {
             Verb::Toggle => "PlayPause",
@@ -171,7 +172,10 @@ impl Players {
             Verb::Previous => "Previous",
             Verb::Stop => "Stop",
         };
-        self.shown().map(|p| (p.name.as_str(), member))
+        let p = self
+            .shown()
+            .or_else(|| self.list.iter().max_by_key(|p| p.since))?;
+        Some((p.name.as_str(), member))
     }
 }
 
@@ -371,7 +375,9 @@ mod tests {
             ),
         );
         assert_eq!(p.playing(), None);
-        assert_eq!(p.call(Verb::Next), None);
+        // Nothing shows, but a key still reaches the newest: play starts
+        // it again.
+        assert_eq!(p.call(Verb::Toggle), Some((B, "PlayPause")));
     }
 
     #[test]
@@ -380,6 +386,7 @@ mod tests {
         up(&mut p, A, ":1.1", "Playing", "a");
         p.owner_changed(A, "");
         assert_eq!(p.playing(), None);
+        assert_eq!(p.call(Verb::Toggle), None);
         assert!(p.ask.is_empty());
         // Passed to another process: asked again, the old owner forgotten.
         up(&mut p, A, ":1.1", "Playing", "a");

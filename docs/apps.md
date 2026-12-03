@@ -385,7 +385,8 @@ else the newest paused. It reaches the shell as one line on their link,
 `player` `playing` or `paused`, title, artist, or `player` alone when
 nothing plays, sent when it changes. The lock screen shows it. The shell
 answers a media key with `player` and `toggle`, `next`, `previous` or
-`stop`, which the session sends to that player. The shell has no bus
+`stop`, which the session sends to that player. With none showing it goes
+to the newest stopped player, so play starts it again. The shell has no bus
 connection and names no player, so any MPRIS player works, not only Media.
 
 The keyring's questions show on a shell screen. The app in front is parked
