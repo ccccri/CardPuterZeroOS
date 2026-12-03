@@ -4475,14 +4475,12 @@ impl Shell {
             }
             MediaEvent::Key { value: 2, .. } => return,
             MediaEvent::Key {
+                device,
                 code: code::PLAYPAUSE,
                 value,
                 one_button: true,
-                ..
             } => {
-                if let Some(v) = self.media_gesture.key(value, now) {
-                    self.player_verb(v);
-                }
+                self.media_gesture.key(device, value, now);
                 return;
             }
             MediaEvent::Key { code, value, .. } => (code, value),

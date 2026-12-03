@@ -1,79 +1,75 @@
-//! A headset with one central button. Some send separate next, previous
-//! and stop keys. Others send only play or pause, so the shell times the
-//! press: one tap is next, two are previous, a hold is stop.
+//! A headset with one button. Some send separate next, previous and stop
+//! keys; others send only play or pause, so the shell counts taps: one is
+//! play or pause, two are next, three are previous. A hold does nothing,
+//! so no timer runs while the button is down.
 
 use gh0st_core::player::Verb;
 
-/// A second press within this makes a double tap.
-pub const DOUBLE_MS: u64 = 350;
-/// A press held this long is stop.
-pub const LONG_MS: u64 = 700;
+/// Another tap within this joins the count.
+pub const TAP_GAP_MS: u64 = 350;
+/// A press held this long is no tap.
+pub const HOLD_MS: u64 = 700;
 
 #[derive(Default)]
 pub struct MediaGesture {
+    /// The device the taps come from: another's press starts again.
+    device: Option<u32>,
     /// When the button went down.
     down: Option<u64>,
-    /// When a short release becomes next.
-    single: Option<u64>,
-    /// A double or a long already ran: its release means nothing.
-    handled: bool,
+    taps: u8,
+    /// When the taps so far count, if no press comes first.
+    due: Option<u64>,
 }
 
 impl MediaGesture {
-    /// A press or release. `Some` is what to ask of the player now.
-    pub fn key(&mut self, value: i32, now: u64) -> Option<Verb> {
+    /// A press or release on `device`. Taps count when [`tick`] says.
+    ///
+    /// [`tick`]: MediaGesture::tick
+    pub fn key(&mut self, device: u32, value: i32, now: u64) {
+        if self.device != Some(device) {
+            *self = MediaGesture {
+                device: Some(device),
+                ..MediaGesture::default()
+            };
+        }
         match value {
-            1 => {
-                if self.down.is_some() {
-                    return None;
-                }
-                if self.single.take().is_some() {
-                    self.handled = true;
-                    return Some(Verb::Previous);
-                }
+            1 if self.down.is_none() => {
                 self.down = Some(now);
-                self.handled = false;
-                None
+                self.due = None;
             }
             0 => {
-                if self.handled {
-                    self.handled = false;
-                    return None;
+                let Some(t) = self.down.take() else {
+                    return;
+                };
+                if now.saturating_sub(t) >= HOLD_MS {
+                    self.taps = 0;
+                    return;
                 }
-                let t = self.down.take()?;
-                if now.saturating_sub(t) >= LONG_MS {
-                    return None;
-                }
-                self.single = Some(now + DOUBLE_MS);
-                None
+                self.taps = self.taps.saturating_add(1);
+                self.due = Some(now + TAP_GAP_MS);
             }
-            _ => None,
+            _ => {}
         }
     }
 
-    /// A timer: a held press becomes stop, a short one becomes next.
+    /// The taps, once no other came in time.
     pub fn tick(&mut self, now: u64) -> Option<Verb> {
-        if let Some(t) = self.down
-            && now >= t + LONG_MS
-        {
-            self.down = None;
-            self.handled = true;
-            return Some(Verb::Stop);
+        if !self.due.is_some_and(|at| now >= at) {
+            return None;
         }
-        if self.single.is_some_and(|at| now >= at) {
-            self.single = None;
-            return Some(Verb::Next);
-        }
-        None
+        self.due = None;
+        let v = match std::mem::take(&mut self.taps) {
+            0 => return None,
+            1 => Verb::Toggle,
+            2 => Verb::Next,
+            _ => Verb::Previous,
+        };
+        Some(v)
     }
 
-    /// When the next tick is due, while a press waits.
+    /// When [`tick`](MediaGesture::tick) is due, while taps wait.
     pub fn next_at(&self) -> Option<u64> {
-        match (self.down, self.single) {
-            (Some(t), _) => Some(t + LONG_MS),
-            (None, Some(at)) => Some(at),
-            _ => None,
-        }
+        self.due
     }
 
     pub fn reset(&mut self) {
@@ -85,36 +81,56 @@ impl MediaGesture {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_tap_is_next_two_are_previous_and_a_hold_is_stop() {
-        let mut g = MediaGesture::default();
-        assert_eq!(g.key(1, 1000), None);
-        assert_eq!(g.key(0, 1100), None);
-        assert_eq!(g.next_at(), Some(1450));
-        assert_eq!(g.tick(1449), None);
-        assert_eq!(g.tick(1450), Some(Verb::Next));
-        assert_eq!(g.next_at(), None);
-
-        assert_eq!(g.key(1, 2000), None);
-        assert_eq!(g.key(0, 2050), None);
-        assert_eq!(g.key(1, 2100), Some(Verb::Previous));
-        assert_eq!(g.key(0, 2150), None);
-        assert_eq!(g.next_at(), None);
-
-        assert_eq!(g.key(1, 3000), None);
-        assert_eq!(g.next_at(), Some(3700));
-        assert_eq!(g.tick(3699), None);
-        assert_eq!(g.tick(3700), Some(Verb::Stop));
-        assert_eq!(g.key(0, 3800), None);
-        assert_eq!(g.next_at(), None);
+    /// `n` taps of 50 ms, 150 ms apart, from `at`; the verb when they count.
+    fn taps(g: &mut MediaGesture, n: u64, at: u64) -> Option<Verb> {
+        for i in 0..n {
+            let t = at + i * 150;
+            g.key(1, 1, t);
+            g.key(1, 0, t + 50);
+        }
+        let due = g.next_at()?;
+        assert_eq!(g.tick(due - 1), None, "not before the gap");
+        g.tick(due)
     }
 
     #[test]
-    fn a_press_that_ends_after_the_long_time_is_stop_once() {
+    fn one_tap_toggles_two_skip_three_go_back() {
         let mut g = MediaGesture::default();
-        assert_eq!(g.key(1, 1000), None);
-        assert_eq!(g.tick(1700), Some(Verb::Stop));
-        assert_eq!(g.tick(2000), None);
-        assert_eq!(g.key(0, 2000), None);
+        assert_eq!(taps(&mut g, 1, 1000), Some(Verb::Toggle));
+        assert_eq!(taps(&mut g, 2, 3000), Some(Verb::Next));
+        assert_eq!(taps(&mut g, 3, 5000), Some(Verb::Previous));
+        assert_eq!(taps(&mut g, 4, 7000), Some(Verb::Previous));
+        assert_eq!(g.next_at(), None, "nothing waits");
+    }
+
+    #[test]
+    fn a_hold_does_nothing_and_wakes_nothing() {
+        let mut g = MediaGesture::default();
+        g.key(1, 1, 1000);
+        assert_eq!(g.next_at(), None, "no timer while held");
+        g.key(1, 0, 1000 + HOLD_MS);
+        assert_eq!(g.next_at(), None);
+        // A tap, then a hold: the hold drops it.
+        g.key(1, 1, 3000);
+        g.key(1, 0, 3050);
+        g.key(1, 1, 3100);
+        g.key(1, 0, 3100 + HOLD_MS);
+        assert_eq!(g.tick(5000), None);
+        // A hold, then a tap: the tap counts alone.
+        assert_eq!(taps(&mut g, 1, 6000), Some(Verb::Toggle));
+    }
+
+    #[test]
+    fn another_device_or_one_gone_starts_again() {
+        let mut g = MediaGesture::default();
+        g.key(1, 1, 1000);
+        g.key(1, 0, 1050);
+        g.key(2, 1, 1100);
+        g.key(2, 0, 1150);
+        assert_eq!(g.tick(2000), Some(Verb::Toggle), "one tap, not two");
+        g.key(2, 1, 3000);
+        g.reset();
+        g.key(2, 0, 3050);
+        assert_eq!(g.next_at(), None, "a release with no press");
     }
 }
