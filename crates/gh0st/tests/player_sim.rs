@@ -145,3 +145,15 @@ fn in_the_dark_a_media_key_plays_and_the_screen_stays_dark() {
     assert!(!after.contains("gh0st shell: lit"), "woken:\n{log}");
     assert!(!after.contains("flushed"), "a frame in the dark:\n{log}");
 }
+
+#[test]
+fn in_the_dark_fn_alone_wakes_on_its_release() {
+    let s = Sim::with("fn", "\"dark_time\": 1, ");
+    let log = s.run("wait 2500\ndown fn\nwait 100\nup fn\nwait 600\n");
+    assert!(verbs(&log).is_empty(), "{log}");
+    let dark = log.find("gh0st shell: dark").expect(&log);
+    assert!(
+        log[dark..].contains("gh0st shell: lit"),
+        "still dark:\n{log}"
+    );
+}

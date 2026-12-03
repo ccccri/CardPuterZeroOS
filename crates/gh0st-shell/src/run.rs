@@ -484,6 +484,8 @@ struct Shell {
     portal: std::collections::VecDeque<PortalAsk>,
     home_armed: bool,
     swallow_release: Option<u16>,
+    /// Fn went down in the dark with no key since: its release wakes.
+    dark_fn: Option<u16>,
     /// Esc held on home: the fill toward the power dialog.
     esc_hold: HeldKey,
     /// The power dialog over home.
@@ -762,6 +764,7 @@ impl Shell {
             portal: Default::default(),
             home_armed: false,
             swallow_release: None,
+            dark_fn: None,
             esc_hold: HeldKey::default(),
             power: None,
             rescan_at: None,
@@ -4331,15 +4334,27 @@ impl Shell {
             }
         }
         // In the dark a media key goes to the player and the screen stays
-        // dark, as with a headset's. Fn alone waits for the key it holds.
+        // dark, as with a headset's. Fn waits for the key it holds, and
+        // wakes on its release if none came.
         if self.screen == Screen::Off && !self.media_keys_taken() {
+            let is_fn = k.is(code::FN) || k.is(code::FN_M5);
+            if k.state == State::Press {
+                self.dark_fn = is_fn.then_some(k.code);
+            }
             if let Some(v) = Verb::of_key(k.code) {
                 if k.state == State::Press {
                     self.player_verb(v);
                 }
                 return;
             }
-            if k.is(code::FN) || k.is(code::FN_M5) {
+            if is_fn {
+                if k.state == State::Release && self.dark_fn.take() == Some(k.code) {
+                    self.last_input = now;
+                    self.undim();
+                    if !self.app_front() {
+                        self.wake(now);
+                    }
+                }
                 return;
             }
         }

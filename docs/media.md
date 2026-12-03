@@ -125,9 +125,10 @@ Through `gh0st session` the lock screen shows the track, and the media
 keys reach it (`docs/apps.md`, Session services). Fn+Q plays or pauses,
 W goes back and E skips, behind another app, on the lock screen and in
 the dark, which they leave dark. So do a headset's keys, which the shell
-reads from the headset's own evdev node. A headset with one button counts
-taps: one plays or pauses, two skip, three go back. The Keyboard
-keeps Fn+Q, W and E for the computer it types into while it is in front.
+reads from the headset's own evdev node. Fn alone still wakes the screen,
+on its release. A headset with one button counts taps: one plays or
+pauses, two skip, three go back. The Keyboard keeps Fn+Q, W and E for
+the computer it types into while it is in front.
 
 ## The helper
 
