@@ -103,7 +103,8 @@ impl Shared {
             engine: Engine::new(Options {
                 system: System::Windows,
                 latch: LatchKey::FnAlt,
-                // Nothing on the device acts on Fn+Q, W, E (hardware-facts.md).
+                // Fn+Q, W and E go to the computer: the app claims them
+                // from the shell's player (`takes_media_keys`).
                 media_keys: true,
             }),
             snippets: store::snippets(&dir),
@@ -702,6 +703,7 @@ impl Page for App {
     }
 
     fn start(&mut self, cx: &mut Cx) {
+        cx.takes_media_keys(true);
         if self.real {
             self.s.dir = cx.data_dir();
             let dir = self.s.dir.clone();

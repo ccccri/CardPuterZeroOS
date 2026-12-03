@@ -3094,6 +3094,9 @@ impl Shell {
     }
 
     fn go_dark(&mut self) {
+        if self.debug {
+            eprintln!("gh0st shell: dark");
+        }
         // Gone before the panel goes black, and hidden at the wake.
         self.cursor.hide();
         self.sync_cursor(rt::now_ms());
@@ -3190,6 +3193,9 @@ impl Shell {
     /// A key in the dark: the lock screen at rest once Lock after has
     /// passed, else straight back to where it was. True if it locked.
     fn wake(&mut self, now: u64) -> bool {
+        if self.debug {
+            eprintln!("gh0st shell: lit");
+        }
         let locked = lock_due(
             self.lock_secure || self.apps_locked,
             self.lock_from(),
@@ -3565,6 +3571,10 @@ impl Shell {
                     Some("lock") if t.ours => lock = true,
                     // Ours only: the Desktop, while sway reads the mice.
                     Some("mouse") if t.ours => t.takes_mouse = m.get(1).is_some_and(|v| v == "1"),
+                    // Ours only: the Keyboard, for the computer it types into.
+                    Some("media") if t.ours => {
+                        t.takes_media_keys = m.get(1).is_some_and(|v| v == "1");
+                    }
                     Some("inuse") if t.ours => {
                         let on = m.get(1).is_some_and(|v| v == "1");
                         released |= t.in_use && !on;
@@ -3579,6 +3589,7 @@ impl Shell {
                 t.link = None;
                 t.awake = false;
                 t.takes_mouse = false;
+                t.takes_media_keys = false;
                 regrab |= std::mem::take(&mut t.takes_keys);
                 released |= std::mem::take(&mut t.in_use);
             }
@@ -4304,6 +4315,19 @@ impl Shell {
                 return;
             }
         }
+        // In the dark a media key goes to the player and the screen stays
+        // dark, as with a headset's. Fn alone waits for the key it holds.
+        if self.screen == Screen::Off && !self.media_keys_taken() {
+            if let Some(v) = Verb::of_key(k.code) {
+                if k.state == State::Press {
+                    self.player_verb(v);
+                }
+                return;
+            }
+            if k.is(code::FN) || k.is(code::FN_M5) {
+                return;
+            }
+        }
         // A held key is input too: dark waits until it comes up.
         if k.state != State::Repeat {
             self.last_input = now;
@@ -4425,9 +4449,19 @@ impl Shell {
             self.pending = Some(Pending::Pause);
             return;
         }
+        if keys::media_key(k.code) && self.media_keys_taken() {
+            return;
+        }
         self.global_key(k);
     }
 
+    /// The app in front keeps Fn+Q, W and E. A headset's keys never reach
+    /// it, so they still go to the player.
+    fn media_keys_taken(&self) -> bool {
+        self.tasks
+            .front()
+            .is_some_and(|t| t.ours && t.takes_media_keys)
+    }
 
     /// A key on a headset. Its volume and mute work as the keyboard's do,
     /// but say nothing while the screen is dark. Its transport keys go to
@@ -5968,6 +6002,7 @@ impl Shell {
             in_use: false,
             bar: None,
             takes_mouse: false,
+            takes_media_keys: false,
             takes_keys: false,
             keyboard,
         });

@@ -406,6 +406,7 @@ pub(crate) enum Request {
     KeepAwake(bool),
     InUse(bool),
     TakesMouse(bool),
+    TakesMediaKeys(bool),
     LockDevice,
     UnlockDevice(Vec<u8>),
     Open(String),
@@ -981,6 +982,15 @@ impl Cx<'_> {
     /// holds. Our own apps only; false gives the mouse back.
     pub fn takes_mouse(&mut self, on: bool) {
         self.s.requests.push(Request::TakesMouse(on));
+    }
+
+    // Gh0st's own apps only, outside SDK v1's promise (docs/sdk.md, Versions).
+    #[doc(hidden)]
+    /// Fn+Q, W and E are this app's while it is in front, as the
+    /// Keyboard's for the computer it types into: the shell doesn't send
+    /// them to the player. Our own apps only; false gives them back.
+    pub fn takes_media_keys(&mut self, on: bool) {
+        self.s.requests.push(Request::TakesMediaKeys(on));
     }
 
     // Gh0st's own apps only, outside SDK v1's promise (docs/sdk.md, Versions).
