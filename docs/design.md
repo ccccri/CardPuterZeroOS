@@ -237,7 +237,9 @@ and 7.
 
 **No chip repeats Enter or Esc.** There is no Back, Open, Exit, Cancel, Save
 or Pick chip. Enter opens or does the main thing; Esc goes back. Where that
-needs saying, a dialog or message names them in key pills.
+needs saying, a dialog or message names them in key pills. The file
+chooser is the exception: a question over the app that asked, which waits
+on it, so Cancel sits on 5 and the answer on 7.
 
 **What a chip is.** A word over its key, with an 18 px bar under it at the
 screen's edge (`Metrics::chip_bar_w`). No fill behind it: the picture or

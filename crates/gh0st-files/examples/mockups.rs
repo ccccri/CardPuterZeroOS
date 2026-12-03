@@ -194,6 +194,13 @@ fn text_spec(mode: Mode) -> Spec {
     s
 }
 
+/// A save that starts in Documents, a folder under the scene's home.
+fn save_spec() -> Spec {
+    let mut s = text_spec(Mode::Save);
+    s.folder = Some("Documents".into());
+    s
+}
+
 fn media_spec() -> Spec {
     let mut s = Spec::new(Mode::Open, "Media");
     s.multiple = true;
@@ -370,10 +377,11 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
         picking("37-pick-open", "enter", text_spec(Mode::Open)),
         picking("38-pick-many", "x\nx\nenter\nx\nspace\nspace", media_spec()),
         picking("39-pick-folder", "", Spec::new(Mode::Folder, "Media")),
-        picking("40-pick-save", "enter\n7", text_spec(Mode::Save)),
-        picking("41-pick-replace", "enter\nx\nenter", text_spec(Mode::Save)),
+        picking("40-pick-save", "", save_spec()),
+        picking("40-pick-save-name", "enter", save_spec()),
+        picking("41-pick-replace", "x\nx\nenter", save_spec()),
         picking("42-pick-type", "enter\n6", text_spec(Mode::Open)),
-        picking("43-pick-places", "esc", text_spec(Mode::Open)),
+        picking("43-pick-places", "left", text_spec(Mode::Open)),
         // Root mode: the top bar says so, in critical.
         scene("44-root", "ctrl+enter"),
         // A USB drive: its row in Places, inside it, ejecting, in use.
@@ -429,12 +437,17 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             }
             None => Drives::none(),
         };
+        // A chooser's folder, relative here, is under the scene's home.
+        let pick = s.pick.map(|mut p| {
+            p.spec.folder = p.spec.folder.map(|f| h.join(f));
+            p
+        });
         let page = Files::with(Options {
             home: h,
             data: Some(data),
             engine: Box::new(fake(s.copy)),
             keyring: Keyring::over(None),
-            pick: s.pick,
+            pick,
             drives,
         })
         .root_with(move || {

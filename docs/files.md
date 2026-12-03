@@ -293,7 +293,12 @@ runs Files as its chooser over that app: a page of its own, not the Files
 you may have open. The top bar says what it does and for whom: `Open ·
 ~/Documents` and `Text`.
 
-- One pane: no second side, no Tab, no clipboard.
+The chooser is a question, not an app, so leaving it is one key. Cancel on
+5 gives up on every screen. Esc goes up a folder and, where the chooser
+opened or at Places, gives up. Either way the app hears that no file was
+picked. The answer is on 7: Open, Save or Choose, or the app's own word.
+
+- One pane: no second side and no clipboard. Tab doesn't switch sides.
 - It shows the card and drives only: Home, Card, each USB drive, Downloads
   and, to open, Recent. No servers, no Trash, and archives are files.
 - **Recent** lists the files opened lately by any app, newest first, of
@@ -301,14 +306,15 @@ you may have open. The top bar says what it does and for whom: `Open ·
   too, where Enter opens the file in its app.
 - The app's file types hide the rest; folders always show. With more than
   one type, a Type chip picks which.
-- **Open:** Enter picks the file. When the app takes several, 4 or Space
-  marks them and Enter picks the marks. Only files are marked, Mark all
-  too.
-- **Save:** Save opens the name, filled with the app's. Enter on a file
-  saves over it. Saving over a file asks first; a folder's name is
+- **Open:** Enter or Open on 7 picks the file. When the app takes
+  several, 4 or Space marks them and Enter picks the marks. Only files are
+  marked, Mark all too.
+- **Save:** "Save here" heads every folder, with the name beside it, and
+  the cursor starts on it. Enter there, or Save on 7, asks the name,
+  filled with the app's; its Esc goes back to the folders. Enter on a
+  file saves over it. Saving over a file asks first; a folder's name is
   refused.
-- **Folder:** only folders show. Choose picks the one you are in.
-- Esc held 3 s gives up: the app hears that no file was picked.
+- **Folder:** only folders show. Choose on 7 picks the one you are in.
 
 ## Opening a file elsewhere
 
