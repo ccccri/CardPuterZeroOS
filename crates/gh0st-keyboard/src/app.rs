@@ -103,8 +103,8 @@ impl Shared {
             engine: Engine::new(Options {
                 system: System::Windows,
                 latch: LatchKey::FnAlt,
-                // Fn+Q, W and E go to the computer: the app claims them
-                // from the shell's player (`takes_media_keys`).
+                // Fn+Q, W and E go to the computer: while it is live the
+                // app claims them from the shell's player (`takes_media_keys`).
                 media_keys: true,
             }),
             snippets: store::snippets(&dir),
@@ -589,9 +589,11 @@ impl App {
     }
 
     /// Joins every link fd to the loop, and drops the ones gone. Also
-    /// hands a new helper to the SDK and runs the USB queue's timer only
-    /// while reports wait.
+    /// hands a new helper to the SDK, runs the USB queue's timer only
+    /// while reports wait, and keeps Fn+Q, W and E only while a computer
+    /// takes them: else they play the device's own music.
     fn sync_watches(&mut self, cx: &mut Cx) {
+        cx.takes_media_keys(self.s.live());
         if let Some(pid) = self.s.usb.spawned() {
             cx.adopt(pid);
         }
@@ -703,7 +705,6 @@ impl Page for App {
     }
 
     fn start(&mut self, cx: &mut Cx) {
-        cx.takes_media_keys(true);
         if self.real {
             self.s.dir = cx.data_dir();
             let dir = self.s.dir.clone();

@@ -127,8 +127,8 @@ W goes back and E skips, behind another app, on the lock screen and in
 the dark, which they leave dark. So do a headset's keys, which the shell
 reads from the headset's own evdev node. Fn alone still wakes the screen,
 on its release. A headset with one button counts taps: one plays or
-pauses, two skip, three go back. The Keyboard keeps Fn+Q, W and E for
-the computer it types into while it is in front.
+pauses, two skip, three go back. While the Keyboard is in front and
+connected, Fn+Q, W and E go to the computer it types into.
 
 ## The helper
 
