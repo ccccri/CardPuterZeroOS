@@ -35,6 +35,8 @@ restart_launcher() {
 }
 
 if [ "${1:-}" = rollback ]; then
+    # It expands on the device.
+    # shellcheck disable=SC2016
     remote 'sudo rm -f /etc/systemd/user/APPLaunch.service.d/gh0st.conf \
         /etc/systemd/system/fb_load.service.d/gh0st.conf \
         /etc/systemd/system/user@1000.service.d/gh0st.conf \
@@ -52,6 +54,10 @@ if [ "${1:-}" = rollback ]; then
         /etc/NetworkManager/conf.d/90-gh0st-wifi-powersave.conf \
         /etc/NetworkManager/system-connections/gh0st-hotspot.nmconnection \
         /etc/udev/rules.d/61-gh0st-usb-power.rules \
+        && for f in /usr/lib/systemd/system/fb_load.service.d/gh0st.conf \
+            /usr/lib/systemd/system/user@1000.service.d/gh0st.conf; do
+            dpkg -S "$f" >/dev/null 2>&1 || sudo rm -f "$f"
+        done \
         && sudo systemctl daemon-reload && sudo nmcli general reload conf \
         && sudo nmcli connection reload'
     restart_launcher
@@ -182,8 +188,14 @@ remote 'set -e
     cd /
     sudo systemd-tmpfiles --create gh0st-update.conf gh0st-store.conf
     sudo install -m 644 /tmp/gh0st.conf /etc/systemd/user/APPLaunch.service.d/gh0st.conf
-    sudo install -D -m 644 /tmp/fb_load-gh0st.conf /etc/systemd/system/fb_load.service.d/gh0st.conf
-    sudo install -D -m 644 /tmp/user1000-gh0st.conf /etc/systemd/system/user@1000.service.d/gh0st.conf
+    # The boot splash and session drop-ins go where the gh0st package puts
+    # them. A copy in /etc would mask the packaged one and go stale.
+    sudo install -D -m 644 /tmp/fb_load-gh0st.conf /usr/lib/systemd/system/fb_load.service.d/gh0st.conf
+    sudo install -D -m 644 /tmp/user1000-gh0st.conf /usr/lib/systemd/system/user@1000.service.d/gh0st.conf
+    sudo rm -f /etc/systemd/system/fb_load.service.d/gh0st.conf \
+        /etc/systemd/system/user@1000.service.d/gh0st.conf
+    sudo rmdir --ignore-fail-on-non-empty /etc/systemd/system/fb_load.service.d \
+        /etc/systemd/system/user@1000.service.d 2>/dev/null || true
     sudo install -D -m 644 /tmp/50-gh0st.rules /etc/polkit-1/rules.d/50-gh0st.rules
     sudo install -D -m 644 /tmp/org.gh0st.policy /usr/share/polkit-1/actions/org.gh0st.policy
     # Its name before the rename: two policies on one exec path confuse pkexec.
