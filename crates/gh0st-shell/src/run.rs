@@ -4429,22 +4429,31 @@ impl Shell {
     /// but say nothing while the screen is dark. Its transport keys go to
     /// the player there too, without waking the screen.
     fn on_media_key(&mut self, e: MediaEvent, now: u64) {
-        if e.value == 2 {
-            return;
-        }
-        // One central button: the shell gives it short, double and long.
-        if e.gesture && e.code == 164 {
-            if let Some(member) = self.media_gesture.key(e.value, now) {
-                self.transport.send(member);
+        let (code, value) = match e {
+            // A press on a device that went never comes up.
+            MediaEvent::Gone(_) => {
+                self.media_gesture.reset();
+                return;
             }
-            return;
-        }
-        let state = if e.value == 1 {
+            MediaEvent::Key { value: 2, .. } => return,
+            MediaEvent::Key {
+                code: code::PLAYPAUSE,
+                value,
+                one_button: true,
+                ..
+            } => {
+                if let Some(member) = self.media_gesture.key(value, now) {
+                    self.transport.send(member);
+                }
+                return;
+            }
+            MediaEvent::Key { code, value, .. } => (code, value),
+        };
+        let state = if value == 1 {
             State::Press
         } else {
             State::Release
         };
-        let code = e.code;
         if self.screen == Screen::Off {
             if state == State::Press {
                 match code {

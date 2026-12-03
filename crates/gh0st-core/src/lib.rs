@@ -25,6 +25,7 @@ pub mod hidgadget;
 pub mod hotspot;
 pub mod ident;
 pub mod job;
+pub mod input_dir;
 pub mod json;
 pub mod keyring;
 pub mod keys;
