@@ -226,10 +226,14 @@ PipeWire, so the loop's thread only moves finished pictures to the ring.
 - A sound track whose channels, sample format or rate change partway is
   resampled afresh at the change. The sound server's stream stays as it
   opened.
+- A damaged file, such as a broken download, can hold a frame with no
+  time, or times that jump ahead or back. A frame with no time follows
+  the one before. Sound alone plays every frame in order, and its clock
+  moves with a jump.
 - `make playcheck`, then `playcheck --more CORPUS`, checks sound alone,
-  sound that turns from stereo to mono, a 4K video refused, a turned
-  video, a loop, A to B, a step, twice the speed and both kinds of
-  subtitle.
+  sound that turns from stereo to mono, damaged FLAC whose time jumps
+  ahead and back, a 4K video refused, a turned video, a loop, A to B, a
+  step, twice the speed and both kinds of subtitle.
 - `make bench` builds `bench`, which plays or shows a file as the helper
   does and prints pictures a second, drops, CPU and peak memory.
   `bench play FILE 10 software` keeps H.264 off the VPU.

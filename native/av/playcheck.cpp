@@ -119,6 +119,23 @@ int more(const std::string &dir, int wakeW)
         check(last.ended && last.posMs > 3500 && last.error.empty(),
               "sound that turns from stereo to mono plays to its end");
     }
+    // Damaged FLAC: a frame with no time, then a jump. The sound plays on
+    // through it, with no silence for the gap and nothing thrown away.
+    // Ahead holds about 5.6 s of sound, back about 10.4 s.
+    auto through = [&](const char *name, int least_ms, int most_ms, const char *what) {
+        if (!open(name, plain))
+            return;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < most_ms / 100 && !last.ended; i++)
+            watch(p, 100);
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - t0)
+                      .count();
+        printf("     %s ended after %lld ms\n", name, (long long)ms);
+        check(last.ended && last.posMs > 7000 && ms >= least_ms, what);
+    };
+    through("jump-ahead.flac", 5000, 6600, "a FLAC whose time jumps ahead plays through, no gap");
+    through("jump-back.flac", 9500, 11400, "a FLAC whose time jumps back plays all of its sound");
     last = Player::Status();
     check(!p.open(dir + "/4k.mp4", 320, 170, plain, why) && why == "too big to play here",
           "a video past twice 1080p is refused");
