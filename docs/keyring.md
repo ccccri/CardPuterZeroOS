@@ -17,6 +17,9 @@ other Linux app that keeps secrets use it unchanged.
 - `org.gh0st.Clipboard`: one clipboard for every app (`docs/apps.md`,
   Session services).
 
+It also follows the media players on the bus (MPRIS), for the lock
+screen and the media keys (`docs/apps.md`, Session services).
+
 The shell starts both on socket pairs before any app, and starts one again
 the moment it dies, so no app gets time to take its bus names. A dead shell
 takes them with it. A daemon that died takes its questions with it, and the

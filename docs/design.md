@@ -562,7 +562,10 @@ are pressed in turn. Nothing else does anything there.
 The top bar shows the battery and the network, but no open apps (what runs
 stays private) and no clock. The time sits large in the middle instead, in
 Inter at 50 px, with the date under it in Caption. How many notifications
-wait sits on a pane under the date, with a bell.
+wait sits on a pane under the date, with a bell. While music plays, the
+pane shows it first: a note or a pause icon, then the title and artist cut
+to fit, then the bell and the count. Settings > Privacy turns the music
+off there. "No password set" keeps the pane over it.
 
 - **At rest.** "Tab then Enter unlock" in key pills. Tab, then Enter within
   2 s, unlocks, or opens the password field when one is asked. Any other key

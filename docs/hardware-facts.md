@@ -59,8 +59,8 @@ From M5's documentation and device tree (Sources, below), not measured.
   held, and so do Fn+G and Fn+Y. Fn+J is SysRq. Sym then A reads as code 79
   (`;`).
 - Fn+Q, W and E send 164 (play or pause), 165 (previous) and 163 (next).
-  The shell sends them to Media over MPRIS, and reads a headset's consumer
-  keys from its own evdev node too.
+  The shell sends them to the player that shows, through `gh0st session`,
+  and reads a headset's consumer keys from its own evdev node too.
 - The only side button is power/boot. It sends no key event.
 - The side switch to Slave drops the hub (Ethernet, USB-A, the other USB-C)
   and every USB drive on it; back on Host the hub and the Ethernet chip come back in about 2 s. The

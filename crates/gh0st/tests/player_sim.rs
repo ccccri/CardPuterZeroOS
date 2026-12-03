@@ -128,7 +128,8 @@ fn an_app_that_takes_the_media_keys_keeps_them_while_in_front() {
     let s = Sim::with("claim", "");
     s.app("kbd", &["send media\t1", "wait 20000"]);
     // In front: its own. Behind, from home: the player's again.
-    let log = s.run("wait 600\nenter\nwait 800\nprevious\nwait 300\nhome\nwait 800\nnext\nwait 300\n");
+    let log =
+        s.run("wait 600\nenter\nwait 800\nprevious\nwait 300\nhome\nwait 800\nnext\nwait 300\n");
     assert_eq!(verbs(&log), ["next"], "{log}");
 }
 

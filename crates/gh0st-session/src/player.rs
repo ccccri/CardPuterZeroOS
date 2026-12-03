@@ -312,7 +312,11 @@ mod tests {
     }
 
     fn change(props: Value, invalid: &[&str]) -> Vec<Value> {
-        vec![Value::str(IFACE), props, Value::strs(invalid.iter().copied())]
+        vec![
+            Value::str(IFACE),
+            props,
+            Value::strs(invalid.iter().copied()),
+        ]
     }
 
     fn up(p: &mut Players, name: &str, owner: &str, status: &str, title: &str) {
@@ -329,7 +333,10 @@ mod tests {
         p.all(A, ":1.4", Some(&props("Playing", "Song")));
         let got = p.playing().unwrap();
         assert!(got.on);
-        assert_eq!((got.title.as_str(), got.artist.as_str()), ("Song", "Artist"));
+        assert_eq!(
+            (got.title.as_str(), got.artist.as_str()),
+            ("Song", "Artist")
+        );
         assert_eq!(p.call(Verb::Toggle), Some((A, "PlayPause")));
     }
 
@@ -339,12 +346,30 @@ mod tests {
         up(&mut p, A, ":1.1", "Playing", "a");
         up(&mut p, B, ":1.2", "Playing", "b");
         assert_eq!(p.playing().unwrap().title, "b");
-        p.changed(":1.2", &change(Value::props([("PlaybackStatus", Value::str("Paused"))]), &[]));
+        p.changed(
+            ":1.2",
+            &change(
+                Value::props([("PlaybackStatus", Value::str("Paused"))]),
+                &[],
+            ),
+        );
         assert_eq!(p.playing().unwrap().title, "a", "the one still playing");
-        p.changed(":1.1", &change(Value::props([("PlaybackStatus", Value::str("Stopped"))]), &[]));
+        p.changed(
+            ":1.1",
+            &change(
+                Value::props([("PlaybackStatus", Value::str("Stopped"))]),
+                &[],
+            ),
+        );
         let b = p.playing().unwrap();
         assert!(!b.on && b.title == "b", "else the newest paused");
-        p.changed(":1.2", &change(Value::props([("PlaybackStatus", Value::str("Stopped"))]), &[]));
+        p.changed(
+            ":1.2",
+            &change(
+                Value::props([("PlaybackStatus", Value::str("Stopped"))]),
+                &[],
+            ),
+        );
         assert_eq!(p.playing(), None);
         assert_eq!(p.call(Verb::Next), None);
     }
@@ -380,7 +405,13 @@ mod tests {
         p.changed(":1.7", &change(props("Playing", "spoof"), &[]));
         p.changed(":1.1", &[Value::str("org.other"), props("Paused", "x")]);
         assert_eq!(p.playing().unwrap().title, "a");
-        p.changed(":1.1", &change(Value::props([("PlaybackStatus", Value::str("Buffering"))]), &[]));
+        p.changed(
+            ":1.1",
+            &change(
+                Value::props([("PlaybackStatus", Value::str("Buffering"))]),
+                &[],
+            ),
+        );
         assert_eq!(p.playing(), None, "an unknown status is stopped");
     }
 
@@ -398,7 +429,10 @@ mod tests {
     fn titles_are_one_clean_short_line() {
         let mut p = Players::default();
         let md = Value::props([
-            ("xesam:title", Value::str(format!("\tA\nB{}", "x".repeat(500)))),
+            (
+                "xesam:title",
+                Value::str(format!("\tA\nB{}", "x".repeat(500))),
+            ),
             ("xesam:artist", Value::str("One")),
         ]);
         let all = Value::props([
@@ -421,8 +455,9 @@ mod tests {
             peer.fill().unwrap();
             while let Some(m) = peer.recv().unwrap() {
                 let mut r = match m.member.as_deref() {
-                    Some("ListNames") if !m.no_reply() => Message::reply(&m)
-                        .arg(Value::strs(["org.freedesktop.DBus", ":1.4", A])),
+                    Some("ListNames") if !m.no_reply() => {
+                        Message::reply(&m).arg(Value::strs(["org.freedesktop.DBus", ":1.4", A]))
+                    }
                     Some("GetAll") => Message::reply(&m).arg(props(status, "Song")),
                     _ => {
                         got.push(m);

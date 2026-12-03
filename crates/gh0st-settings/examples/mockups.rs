@@ -143,6 +143,7 @@ fn sample_state() -> State {
         sounds: true,
         clock_24h: true,
         clipboard_keep: false,
+        lock_media: true,
         recent_remember: true,
         recent_count: 12,
         apps: vec![

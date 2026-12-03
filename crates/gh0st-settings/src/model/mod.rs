@@ -107,6 +107,8 @@ pub enum Setting {
     Ip6Privacy,
     /// What was copied stays through the lock.
     ClipboardKeep,
+    /// The lock screen says what plays.
+    LockMedia,
     /// Apps add the files they open to the shared recent list.
     RecentRemember,
     /// The lock screen asks for the password.

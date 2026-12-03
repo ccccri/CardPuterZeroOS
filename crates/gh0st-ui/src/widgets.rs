@@ -2362,6 +2362,51 @@ fn trailing_w(t: &Theme, tr: &Trailing) -> i32 {
     }
 }
 
+/// The lock's line at rest, on the note's pane: its icon and text, cut to
+/// fit, then the note, with the bell when it counts notifications.
+fn lock_line(
+    c: &mut Canvas,
+    t: &Theme,
+    y: i32,
+    (icon_name, text): (&str, &str),
+    note: Option<(Tone, &str)>,
+    bell: bool,
+) {
+    let f = t.f.small;
+    let s = IconSize::Tiny as i32;
+    const GAP: i32 = 4;
+    const PAD: i32 = 9;
+    let note_w = note.map_or(0, |(_, n)| {
+        2 * GAP + f.measure(n) + if bell { s + GAP } else { 0 }
+    });
+    let room = t.m.width - 2 * (t.m.margin + PAD) - s - GAP - note_w;
+    let tw = f.measure(text).min(room.max(0));
+    let total = s + GAP + tw + note_w;
+    let mut x = (t.m.width - total) / 2;
+    let h = t.m.field_note_h;
+    c.pane(
+        Rect::new(x - PAD, y, total + 2 * PAD, h + 2),
+        t.m.radius_large,
+        t.c.surface,
+    );
+    let icon_y = y + (h - s) / 2 + 1;
+    icon::draw(c, icon_name, IconSize::Tiny, x, icon_y, t.c.accent);
+    x += s + GAP;
+    text_in(c, f, Rect::new(x, y + 1, tw, h), text, t.c.fg);
+    x += tw + 2 * GAP;
+    if let Some((tone, n)) = note {
+        if bell {
+            icon::draw(c, "bell", IconSize::Tiny, x, icon_y, t.c.accent);
+            x += s + GAP;
+        }
+        let col = match tone {
+            Tone::Info => soft(t),
+            _ => t.c.tone(tone),
+        };
+        text_in(c, f, Rect::new(x, y + 1, f.measure(n), h), n, col);
+    }
+}
+
 /// What the lock screen shows.
 pub struct Lock<'a> {
     pub clock: &'a str,
@@ -2376,6 +2421,9 @@ pub struct Lock<'a> {
     pub note: Option<(Tone, &'a str)>,
     /// The note says how many notifications wait: a bell goes before it.
     pub bell: bool,
+    /// At rest, a line of its own under the date, such as what plays: an
+    /// icon and one line of text, cut to fit. The note goes at its end.
+    pub line: Option<(&'static str, &'a str)>,
 }
 
 /// The lock screen: the time, large, the date, and how to get back in: Tab
@@ -2420,7 +2468,9 @@ pub fn lock_screen(c: &mut Canvas, t: &Theme, s: &Status, l: &Lock) {
         }
         None => field.y,
     };
-    if let Some((tone, text)) = l.note {
+    if let (None, Some((icon_name, text))) = (l.field, l.line) {
+        lock_line(c, t, note_y, (icon_name, text), l.note, l.bell);
+    } else if let Some((tone, text)) = l.note {
         let col = match tone {
             Tone::Info => soft(t),
             _ => t.c.tone(tone),

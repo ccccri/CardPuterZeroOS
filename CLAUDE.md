@@ -33,6 +33,9 @@ are in `docs/hardware-facts.md`.
   renders its screens to PNG.
 - `crates/gh0st-core`: syscalls, event loop, input, config, apps, children,
   and the sandbox each app runs in (`src/sandbox.rs`, `docs/isolation.md`).
+  `src/input_dir.rs` follows `/dev/input` for the mice (`src/pointer.rs`)
+  and a headset's keys (`src/media_keys.rs`); `src/player.rs` is the
+  `player` line between the shell and `gh0st session`.
   `examples/sandboxed.rs` runs a command in an app's sandbox.
 - `crates/gh0st-dbus`: our D-Bus codec and connection. SASL EXTERNAL, the
   wire format with every spec limit checked, fd passing, one poll loop and
@@ -44,7 +47,8 @@ are in `docs/hardware-facts.md`.
   real Secret Service (`tests/common/fake.rs`).
 - `crates/gh0st-session`: `gh0st session`, Notifications, ScreenSaver, the
   XDG portal and the clipboard on the session bus. It also connects paired
-  Bluetooth audio devices when the adapter powers on.
+  Bluetooth audio devices when the adapter powers on, and follows the MPRIS
+  players for the lock screen and the media keys (`src/player.rs`).
 - `crates/gh0st-app`: the app SDK, SDK v1. Pages, OS bars, soft keys,
   lists, jobs, a sim backend and a test driver. It keeps its own version,
   apart from the OS (`CHANGELOG.md`), and promises every public item;

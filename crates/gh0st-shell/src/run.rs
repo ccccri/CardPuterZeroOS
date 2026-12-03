@@ -34,9 +34,9 @@ use gh0st_core::keyring::{Answer, ToDaemon, ToShell};
 use gh0st_core::keys::{self, Key, Keyboard, State, code};
 use gh0st_core::link::{self, Link};
 use gh0st_core::media_keys::{Event as MediaEvent, MediaKeys};
-use gh0st_core::player::{self as playing, Playing, Verb};
 use gh0st_core::notify::{self, Dismissed, Notice};
 use gh0st_core::password::{self, Account, Tries};
+use gh0st_core::player::{self as playing, Playing, Verb};
 use gh0st_core::pointer::{self, Kind as PointerKind, Pointers};
 use gh0st_core::rfkill;
 use gh0st_core::rt;
@@ -361,6 +361,8 @@ struct Shell {
     wake_to: Option<Screen>,
     /// `gh0st.lock.password`.
     lock_password: bool,
+    /// The lock says what plays (`gh0st.lock.media`).
+    lock_media: bool,
     /// `gh0st.lock.after`, or None for only by hand.
     lock_after_ms: Option<u64>,
     /// Apps on link version 3 were told `lock 1`: at the lock screen, or
@@ -702,6 +704,7 @@ impl Shell {
             unlock_to: Back::Home,
             wake_to: None,
             lock_password: config.lock_password(),
+            lock_media: config.lock_media(),
             lock_after_ms: config.lock_after_ms(),
             apps_locked: false,
             account: None,
@@ -1971,6 +1974,7 @@ impl Shell {
         self.terminal = terminal_of(&self.config);
         self.dark_ms = self.config.dark_ms();
         self.lock_password = self.config.lock_password();
+        self.lock_media = self.config.lock_media();
         self.lock_after_ms = self.config.lock_after_ms();
         self.dark_wifi_ms = self.config.dark_wifi_ms();
         self.set_animations();
@@ -4142,7 +4146,17 @@ impl Shell {
             && pw_on
             && !self.probing
             && self.account.is_some_and(|a| a != Account::Password);
-        let note = if !self.lock.field_open() {
+        // What plays, on the pane at rest, unless the missing password
+        // needs it. The count of notices then goes at its end.
+        let playing = self
+            .playing
+            .as_ref()
+            .filter(|_| self.lock_media && !self.lock.field_open() && !no_password)
+            .map(lock::playing_line);
+        let count = self.notices.len().to_string();
+        let note = if playing.is_some() {
+            (!waiting.is_empty()).then_some((Tone::Info, count.as_str()))
+        } else if !self.lock.field_open() {
             if no_password {
                 Some((Tone::Info, "No password set"))
             } else {
@@ -4164,6 +4178,7 @@ impl Shell {
             ready: !self.lock.checking && wait == 0,
             note,
             bell: !self.lock.field_open() && !no_password && !waiting.is_empty(),
+            line: playing.as_ref().map(|(icon, text)| (*icon, text.as_str())),
         };
         widgets::lock_screen(&mut self.canvas, &t, &bar, &l);
     }

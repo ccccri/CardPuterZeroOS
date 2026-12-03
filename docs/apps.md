@@ -210,6 +210,7 @@ App to shell:
 | `paused` | The answer to `pause`: the app draws nothing and reads no keys now |
 | `inuse` `1` or `0` | The user is at the app away from the panel (the Desktop's TV): the device doesn't lock while it holds, though the panel may go dark. Our own apps only; `0` starts the Lock after count again |
 | `mouse` `1` or `0` | The app's own session reads every mouse, as the Desktop's sway does: the shell reads none and draws no cursor while it holds. Our own apps only; `0`, or the app's end, gives the mouse back |
+| `media` `1` or `0` | Fn+Q, W and E are the app's own while it is in front, as the Keyboard's for the computer it types into: the shell sends them to no player. A headset's keys still go to the player. Our own apps only; `0`, or the app's end, gives them back |
 | `lock` | Lock the device, as a long Tab does; with an app in front it parks first. Our own apps only: the Desktop's Lock on the TV |
 | `unlock` HEX | A password typed past the panel, as on the Desktop's TV, hex-encoded: the shell checks it as its lock screen does, the try count and waits included, and wipes it. Our own apps only. A wrong one, or one too early, gets `unlock-refused` |
 | `toast` text | A short message above the bottom bar for 1.5 s. Not shown while the device is locked |
@@ -377,6 +378,15 @@ The shell runs these on the session bus before any app starts
 | `org.freedesktop.ScreenSaver` | Inhibit keeps the app's screen on, as `awake 1` does. A program an app started counts as that app. Its holds and the portal's count together: the screen may dim once the last ends |
 | `org.freedesktop.portal.Desktop` | The XDG portal (`docs/portal.md`): files, opening, notifications, the look, inhibit, the user's name |
 | `org.gh0st.Clipboard` | One clipboard for every app: `Set(s mime, ay)`, `Get(s mime)`, `Types`, `Clear`, and `Changed`. Only the app in front, or a program it started, may use it. 1 MiB less 4 KiB at most: one D-Bus message carries it. The lock clears it, unless Settings > Privacy keeps it |
+
+`gh0st session` also follows every MPRIS player on the bus
+(`org.mpris.MediaPlayer2.*`). The one that shows is the newest playing,
+else the newest paused. It reaches the shell as one line on their link,
+`player` `playing` or `paused`, title, artist, or `player` alone when
+nothing plays, sent when it changes. The lock screen shows it. The shell
+answers a media key with `player` and `toggle`, `next`, `previous` or
+`stop`, which the session sends to that player. The shell has no bus
+connection and names no player, so any MPRIS player works, not only Media.
 
 The keyring's questions show on a shell screen. The app in front is parked
 for it, as Fn+K parks it, and gets `pause` and `resume` on its link.

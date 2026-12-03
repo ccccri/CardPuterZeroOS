@@ -60,11 +60,7 @@ impl Playing {
     pub fn fields(p: Option<&Playing>) -> Vec<&str> {
         match p {
             None => Vec::new(),
-            Some(p) => vec![
-                if p.on { "playing" } else { "paused" },
-                &p.title,
-                &p.artist,
-            ],
+            Some(p) => vec![if p.on { "playing" } else { "paused" }, &p.title, &p.artist],
         }
     }
 

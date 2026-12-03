@@ -116,13 +116,18 @@ playing notice, gone when Media is in front again. A video takes the
 player and stops it.
 
 While music plays, Media is `org.mpris.MediaPlayer2.gh0st_media` on the
-session bus: `playerctl`, a headset's buttons (USB consumer keys read by
-the shell, or BlueZ's mpris-proxy) and any player widget see the track and
-press Play, Pause, Next, Previous, Stop and Seek. Fn+Q, W and E do the
-same, behind another app and on the lock screen. A headset with one
-button counts taps: one plays or pauses, two skip, three go back. The name
-goes when the music stops. The bus fd joins the page's
-loop: no thread, and nothing wakes at idle.
+session bus: `playerctl`, `gh0st session` and any player widget see the
+track and press Play, Pause, Next, Previous, Stop and Seek. The name goes
+when the music stops. The bus fd joins the page's loop: no thread, and
+nothing wakes at idle.
+
+Through `gh0st session` the lock screen shows the track, and the media
+keys reach it (`docs/apps.md`, Session services). Fn+Q plays or pauses,
+W goes back and E skips, behind another app, on the lock screen and in
+the dark, which they leave dark. So do a headset's keys, which the shell
+reads from the headset's own evdev node. A headset with one button counts
+taps: one plays or pauses, two skip, three go back. The Keyboard
+keeps Fn+Q, W and E for the computer it types into while it is in front.
 
 ## The helper
 

@@ -316,6 +316,7 @@ pub struct State {
     pub clock_24h: bool,
     /// The clipboard stays through the lock.
     pub clipboard_keep: bool,
+    pub lock_media: bool,
     /// Apps add what they open to the recent list.
     pub recent_remember: bool,
     /// Files in the recent list now.
@@ -1375,6 +1376,12 @@ pub fn privacy(s: &State) -> Vec<Item> {
             "Keep copied text on lock",
             s.clipboard_keep,
             Setting::ClipboardKeep,
+        ),
+        set(
+            "music",
+            "Music on lock screen",
+            s.lock_media,
+            Setting::LockMedia,
         ),
         set(
             "clock",
@@ -2445,6 +2452,7 @@ mod tests {
                 "Send device name",
                 "IPv6 privacy address",
                 "Keep copied text on lock",
+                "Music on lock screen",
                 "Remember recent files",
                 "Keep logs"
             ]
