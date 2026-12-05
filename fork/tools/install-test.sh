@@ -77,6 +77,26 @@ put_splash() {
     mv -f "$splash.new" "$splash"
 }
 
+# The panel driver, if this folder carries one. It must be built for the
+# running kernel; it loads at the next boot.
+module=/lib/modules/$(uname -r)/extra/panel-mipi-dbi-m.ko
+new_module() {
+    [ -f "$here/panel-mipi-dbi-m.ko" ] && [ -f "$module" ]
+}
+
+check_module() {
+    new_module || return 0
+    case $(/usr/sbin/modinfo -F vermagic "$here/panel-mipi-dbi-m.ko") in
+        "$(uname -r) "*) ;;
+        *) die "the panel driver is not built for kernel $(uname -r). Nothing changed" ;;
+    esac
+}
+
+put_module() {
+    install -o root -g root -m 644 "$1" "$module.fork-new"
+    mv -f "$module.fork-new" "$module"
+}
+
 version() {
     dpkg-query -W -f='${Version}' gh0st
 }
@@ -89,6 +109,8 @@ show() {
     for n in $(targets); do echo "  /usr/bin/$n"; done
     echo "would relink to /usr/bin/gh0st: $links"
     ! new_splash || echo "would replace the boot picture $splash"
+    check_module
+    ! new_module || echo "would replace the panel driver $module"
     case $(version) in
         "$want"*) echo "version: ok" ;;
         *) echo "version: NOT $want, install would refuse" ;;
@@ -103,6 +125,7 @@ do_install() {
         *) die "gh0st is $(version), these programs are for $want. Nothing changed" ;;
     esac
     [ -n "$(targets)" ] || die "nothing to replace"
+    check_module
     # The first backup is the one that matters: a second install must never
     # save our programs over the release's.
     if [ ! -f "$backup/VERSION" ]; then
@@ -119,6 +142,11 @@ do_install() {
         [ -f "$backup/gh0st-splash.bin" ] || cp "$splash" "$backup/gh0st-splash.bin"
         put_splash "$here/gh0st-splash.bin"
     fi
+    if new_module; then
+        mkdir -p "$backup"
+        [ -f "$backup/panel-mipi-dbi-m.ko" ] || cp "$module" "$backup/panel-mipi-dbi-m.ko"
+        put_module "$here/panel-mipi-dbi-m.ko"
+    fi
     relink
     sync
     echo "installed. Reboot now: sudo reboot"
@@ -134,6 +162,7 @@ do_rollback() {
     (cd "$backup/bin" && sha256sum --quiet -c ../SHA256SUMS) || die "the backup is damaged"
     for f in "$backup"/bin/gh0st*; do put "$f" "/usr/bin/$(basename "$f")"; done
     [ ! -f "$backup/gh0st-splash.bin" ] || put_splash "$backup/gh0st-splash.bin"
+    [ ! -f "$backup/panel-mipi-dbi-m.ko" ] || put_module "$backup/panel-mipi-dbi-m.ko"
     relink
     sync
     echo "the release's programs are back. Reboot now: sudo reboot"

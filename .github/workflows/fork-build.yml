@@ -130,3 +130,38 @@ jobs:
           path: docs/design/
           retention-days: 14
           if-no-files-found: warn
+
+  # The panel driver, built as os/packages/gh0st-panel-modules builds it:
+  # gcc-14 and the kernel headers os/lock.json pins. Nothing is installed on
+  # the device by this.
+  panel-module:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Build
+        run: |
+          mkdir -p headers
+          jq -r '.. | objects | select((.url? // "") | test("linux-(headers|kbuild)-")) | "\(.sha256)  \(.url)"' os/lock.json |
+          while read -r sha url; do
+            f=headers/$(basename "$url")
+            curl -fsSL -o "$f" "$url"
+            echo "$sha  $f" | sha256sum -c --quiet
+          done
+          docker run --rm -v "$PWD:/src" -w /src debian:trixie bash -euc '
+            apt-get update -qq
+            apt-get install -qq -y --no-install-recommends make gcc-14 kmod ./headers/*.deb >/dev/null
+            kver=$(basename /usr/src/linux-headers-*+rpt-rpi-v8 | sed s/^linux-headers-//)
+            cp -a os/kernel/panel-mipi-dbi-m /tmp/panel
+            make -s -C /tmp/panel KERNELDIR=/usr/src/linux-headers-$kver ARCH=arm64 CC=gcc-14
+            mkdir -p module-out
+            cp /tmp/panel/panel-mipi-dbi-m.ko module-out/
+            modinfo -F vermagic module-out/panel-mipi-dbi-m.ko | tee module-out/VERMAGIC
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel-module
+          path: module-out/
+          retention-days: 14
