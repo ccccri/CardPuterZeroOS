@@ -96,6 +96,12 @@ struct gh0st_fb_overlay {
 - A DRM client in front sends only through its own commits, so an overlay set or cleared over one
   shows or goes with its next frame. Stock apps draw through fbdev.
 
+### Dark until the first frame
+
+The panel's init sequence ends with display on, before anything is written. The memory then shows
+for one send: at boot, a broken picture between the firmware's and the splash's. The driver turns
+the display off again right after the sequence, and on once the first frame is on the wire.
+
 ### Shorter fbdev delay
 
 fbdev waits one jiffy (4 ms) after a write before it sends, not 50 ms. Stock apps get the faster
