@@ -1919,6 +1919,117 @@ pub fn card_h(t: &Theme, body_h: i32) -> i32 {
     1 + t.m.card_pad - lead + 18 + t.m.card_gap + body_h + t.m.card_pad + 1
 }
 
+// A hold let go early runs back down, as fast as it filled,
+// so the popup doesn't jump from half full to empty in one frame.
+/// From full to empty: the hold's own 0.7 s.
+const DRAIN_MS: u64 = 700;
+/// A frame of the way down, as a frame of the fill.
+const DRAIN_FRAME_MS: u64 = 40;
+
+/// A hold popup on its way back down.
+#[derive(Clone, Copy, Debug)]
+pub struct Drain {
+    from: u8,
+    start: u64,
+    pc: u8,
+    next: u64,
+}
+
+impl Drain {
+    /// From `pc` percent, starting at `now` in milliseconds. None when
+    /// there is nothing to run down.
+    pub fn new(pc: u8, now: u64) -> Option<Drain> {
+        (pc > 0).then_some(Drain {
+            from: pc,
+            start: now,
+            pc,
+            next: now + DRAIN_FRAME_MS,
+        })
+    }
+
+    /// How full the popup is.
+    pub fn pc(&self) -> u8 {
+        self.pc
+    }
+
+    /// When the next frame is due.
+    pub fn at(&self) -> u64 {
+        self.next
+    }
+
+    /// Moves to `now`. True when a frame is due, so the caller redraws, and
+    /// drops this once [`Drain::done`].
+    pub fn tick(&mut self, now: u64) -> bool {
+        if now < self.next {
+            return false;
+        }
+        let gone = (now.saturating_sub(self.start) * 100 / DRAIN_MS).min(100) as u8;
+        self.pc = self.from.saturating_sub(gone);
+        self.next = now + DRAIN_FRAME_MS;
+        true
+    }
+
+    pub fn done(&self) -> bool {
+        self.pc == 0
+    }
+}
+
+// The popup for a key held to leave or to open power. The thin
+// bar under a toast's text looked tacked on: here the whole capsule is the
+// progress.
+/// A capsule floating above `bottom` over a dimmed screen. A round badge in
+/// `col` holds `symbol`. The fill grows out of it with `pc`, 0 to 100.
+/// Under the fill the words take the ground's colour. Dims what is there,
+/// so call it once on a freshly drawn frame. Returns where the capsule went.
+pub fn hold_popup(
+    c: &mut Canvas,
+    t: &Theme,
+    bottom: i32,
+    col: Color,
+    symbol: &str,
+    text: &str,
+    pc: u8,
+) -> Rect {
+    let screen = c.bounds();
+    c.fill_alpha(screen, crate::theme::PANEL_OFF, crate::theme::HOLD_DIM);
+    let (height, inset) = (t.m.hold_h, t.m.hold_inset);
+    let badge = height - 2 * inset;
+    let f = t.f.body_bold;
+    let tw = f.measure(text);
+    let w = (inset + badge + 8 + tw + 16).min(t.m.width - 2 * t.m.margin);
+    let r = Rect::new((t.m.width - w) / 2, bottom - height - 4, w, height);
+    lifted(c, t, r, height / 2);
+    let words = Rect::new(r.x + inset + badge + 8, r.y, tw, r.h);
+    text_in(c, f, words, text, t.c.fg);
+
+    let room = r.w - 2 * inset - badge;
+    let fill = Rect::new(
+        r.x + inset,
+        r.y + inset,
+        badge + room * pc.min(100) as i32 / 100,
+        badge,
+    );
+    let rad = badge / 2;
+    c.round_rect(fill, rad, col);
+    // The words again inside the fill, a row at a time, so they change
+    // colour along its round end and not along a straight cut.
+    let old = c.clip();
+    for dy in 0..fill.h {
+        let from_mid = (dy as f32 + 0.5 - rad as f32).abs();
+        let half = ((rad * rad) as f32 - from_mid * from_mid).max(0.0).sqrt();
+        let cut = rad - half.round() as i32;
+        let row = Rect::new(fill.x + cut, fill.y + dy, fill.w - 2 * cut, 1);
+        c.set_clip(row.intersect(&old));
+        text_in(c, f, words, text, t.c.bg);
+    }
+    c.set_clip(old);
+
+    let s = IconSize::Bar as i32;
+    let (ix, iy) = Rect::new(fill.x, fill.y, badge, badge).centre(s, s);
+    icon::draw(c, symbol, IconSize::Bar, ix, iy, t.c.bg);
+    r
+}
+
 /// A short line in a card that floats above `bottom`, with its tone's icon.
 /// `held` fills a bar along its foot, 0 to 100, for a key that must be held.
 /// Returns where it went.
@@ -2626,6 +2737,21 @@ mod tests {
 
     use crate::color::contrast;
     use crate::theme::PALETTES;
+
+    #[test]
+    fn a_hold_let_go_runs_down_at_the_pace_it_filled() {
+        assert!(Drain::new(0, 0).is_none());
+        let Some(mut d) = Drain::new(50, 1000) else {
+            panic!("half full has something to run down");
+        };
+        assert!(!d.tick(1010), "no frame before its time");
+        assert_eq!(d.pc(), 50);
+        // 140 ms is a fifth of 700: 20 points gone.
+        assert!(d.tick(1140));
+        assert_eq!((d.pc(), d.done()), (30, false));
+        assert!(d.tick(1360));
+        assert_eq!((d.pc(), d.done()), (0, true));
+    }
 
     #[test]
     fn system_symbols_read_on_the_neutral_badge() {

@@ -434,6 +434,15 @@ fn bye(t: &Theme, restart: bool, ask_switch: bool) -> Canvas {
     c
 }
 
+/// Esc held on home: the hold popup, over the dimmed apps.
+fn esc_hold(t: &Theme, stock: Option<&Path>) -> Canvas {
+    let mut c = home(t, stock, Layout::Grid, None);
+    let bottom = t.m.height - t.m.hint_h;
+    let col = t.c.warning;
+    gh0st_ui::widgets::hold_popup(&mut c, t, bottom, col, "power", "Hold for power", 55);
+    c
+}
+
 /// The power dialog over home, or Restart held 60% of the way.
 fn power(t: &Theme, held: bool) -> Canvas {
     let mut p = Power::default();
@@ -677,6 +686,7 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
                 ("home-folder-card", home_menu(&t, stock, 1, Some("Tools"))),
                 ("home-power", power(&t, false)),
                 ("home-power-hold", power(&t, true)),
+                ("home-esc-hold", esc_hold(&t, stock)),
                 ("bye-off", bye(&t, false, false)),
                 ("bye-battery", bye(&t, false, true)),
                 ("bye-restart", bye(&t, true, false)),

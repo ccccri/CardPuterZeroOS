@@ -293,6 +293,10 @@ pub struct Metrics {
     /// of a key pill in its words.
     pub strip_line: i32,
     pub strip_gap: i32,
+    /// The popup for a held key: its height, and the room between its edge
+    /// and the fill.
+    pub hold_h: i32,
+    pub hold_inset: i32,
     /// A card's space from its edge to the ink, top and bottom, and between
     /// its blocks: title, text, field, keys.
     pub card_pad: i32,
@@ -1309,6 +1313,8 @@ pub const CARDPUTER: Metrics = Metrics {
     toast_h: 20,
     strip_line: 2,
     strip_gap: 4,
+    hold_h: 36,
+    hold_inset: 3,
     card_pad: 10,
     card_gap: 6,
     card_inset: 12,
@@ -1446,6 +1452,9 @@ pub fn shade(c: Color) -> Color {
 
 /// The unlit part of a status icon: `muted` over the bar by this much of 255.
 pub const UNLIT: u8 = 110;
+
+/// How far the screen behind the hold popup goes to black, of 255.
+pub const HOLD_DIM: u8 = 115;
 
 /// How far the foot under a raised thing is darkened.
 pub const FOOT: u8 = 80;

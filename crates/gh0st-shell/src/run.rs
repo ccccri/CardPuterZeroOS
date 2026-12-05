@@ -488,6 +488,8 @@ struct Shell {
     dark_fn: Option<u16>,
     /// Esc held on home: the fill toward the power dialog.
     esc_hold: HeldKey,
+    /// The power popup on its way down after an early release.
+    power_drain: Option<widgets::Drain>,
     /// The power dialog over home.
     power: Option<Power>,
     rescan_at: Option<u64>,
@@ -766,6 +768,7 @@ impl Shell {
             swallow_release: None,
             dark_fn: None,
             esc_hold: HeldKey::default(),
+            power_drain: None,
             power: None,
             rescan_at: None,
             sampler: Sampler::default(),
@@ -1130,6 +1133,14 @@ impl Shell {
     /// held chip fills toward its action. Each runs only if its key is
     /// still down at the end.
     fn power_tick(&mut self, now: u64) {
+        if let Some(d) = &mut self.power_drain {
+            if d.tick(now) {
+                self.dirty = true;
+            }
+            if d.done() {
+                self.power_drain = None;
+            }
+        }
         match self.esc_hold.tick(now) {
             HoldTick::Idle => {}
             HoldTick::Fill => self.dirty = true,
@@ -2192,6 +2203,10 @@ impl Shell {
                     .flatten(),
                 (shell && self.screen == Screen::Home)
                     .then(|| self.esc_hold.at())
+                    .flatten(),
+                // A popup running down needs its frames.
+                (shell && self.screen == Screen::Home)
+                    .then(|| self.power_drain.map(|d| d.at()))
                     .flatten(),
                 (shell && self.screen == Screen::Home)
                     .then(|| self.power.as_ref().and_then(Power::hold_at))
@@ -5424,11 +5439,19 @@ impl Shell {
             match k.state {
                 State::Press if self.close_folder() => {}
                 State::Press => {
+                    self.power_drain = None;
                     self.esc_hold.start(k.code, rt::now_ms());
                     self.dirty = true;
                 }
-                State::Release if self.esc_hold.let_go(k.code) => {
-                    self.toast("Hold Esc for power");
+                State::Release => {
+                    // How full it got, read before letting go,
+                    // for the way back down. The hint is named, so drawing
+                    // can tell it apart.
+                    let reached = self.esc_hold.fill().unwrap_or(0);
+                    if self.esc_hold.let_go(k.code) {
+                        self.power_drain = widgets::Drain::new(reached, rt::now_ms());
+                        self.toast(POWER_HINT);
+                    }
                 }
                 _ => {}
             }
@@ -6602,16 +6625,8 @@ impl Shell {
         ) {
             self.draw_low_battery();
             if let Some(pc) = self.esc_hold.fill() {
-                let bottom = t.m.height - t.m.hint_h;
-                let info = gh0st_ui::theme::Tone::Info;
-                widgets::toast(
-                    &mut self.canvas,
-                    &t,
-                    bottom,
-                    info,
-                    "Hold for power",
-                    Some(pc),
-                );
+                // The hold popup in place of a toast with a bar.
+                power_popup(&mut self.canvas, &t, "Hold for power", pc);
             } else if let Some((icon, label, pct)) = self.level {
                 widgets::level_bar(&mut self.canvas, &t, icon, label, pct);
             } else if let (Some(row), Some(_)) = (&self.toast_notice, &self.toast) {
@@ -6625,6 +6640,11 @@ impl Shell {
                     &row.name,
                     &row.notice.title,
                 );
+            } else if matches!(&self.toast, Some((text, _)) if text == POWER_HINT) {
+                // Esc let go early: the same popup, running down to
+                // empty.
+                let pc = self.power_drain.map_or(0, |d| d.pc());
+                power_popup(&mut self.canvas, &t, POWER_HINT, pc);
             } else if let Some((text, _)) = &self.toast {
                 let bottom = t.m.height - t.m.hint_h;
                 let info = gh0st_ui::theme::Tone::Info;
@@ -6950,6 +6970,15 @@ fn terminal_of(c: &Config) -> String {
     c.get_str(config::key::TERMINAL)
         .unwrap_or(child::DEFAULT_TERMINAL)
         .to_string()
+}
+
+// The popup of Esc held on home, yellow for power.
+/// What a tap of Esc on home says.
+const POWER_HINT: &str = "Hold Esc for power";
+
+fn power_popup(c: &mut Canvas, t: &Theme, text: &str, pc: u8) {
+    let bottom = t.m.height - t.m.hint_h;
+    widgets::hold_popup(c, t, bottom, t.c.warning, "power", text, pc);
 }
 
 /// The system manager says "stopping" from the moment a shutdown or
