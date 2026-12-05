@@ -46,7 +46,6 @@ use gh0st_core::sound::Sound;
 use gh0st_core::status::{self, Net, Watch};
 use gh0st_core::usage::{self, Sampler};
 use gh0st_ui::boot_art;
-use std::time::Duration;
 use gh0st_ui::display::{Display, Frames};
 use gh0st_ui::drm;
 use gh0st_ui::fb::{self, Framebuffer};
@@ -58,7 +57,7 @@ use std::collections::HashMap;
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long a paused app may take to stop before its frame is read anyway.
 const STOP_WAIT_MS: u64 = 100;
