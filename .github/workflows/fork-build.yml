@@ -144,7 +144,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p headers
-          jq -r '.. | objects | select((.url? // "") | test("linux-(headers|kbuild)-")) | "\(.sha256)  \(.url)"' os/lock.json |
+          jq -r '.. | objects | select((.url? // "") | test("linux-(base|headers|kbuild)-")) | "\(.sha256)  \(.url)"' os/lock.json |
           while read -r sha url; do
             f=headers/$(basename "$url")
             curl -fsSL -o "$f" "$url"
