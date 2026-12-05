@@ -11,6 +11,10 @@ on:
         description: Branch, tag or commit to build
         required: true
         default: dev
+      size:
+        description: Screen size for a second pass, as 320x240 (empty for none)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -87,6 +91,16 @@ jobs:
           # The design system's pictures, among them the popups.
           cargo run -q -p gh0st-ui --example design || failed="$failed design"
           [ -z "$failed" ] || { echo "screenshots failed:$failed"; exit 1; }
+      # Upstream asks that the suite and the mockups pass on a bigger screen.
+      - name: Another screen size
+        if: inputs.size != ''
+        env:
+          GH0ST_SIZE: ${{ inputs.size }}
+        run: |
+          cargo test --workspace
+          for f in crates/*/examples/mockups.rs; do
+            cargo run -q -p "$(basename "$(dirname "$(dirname "$f")")")" --example mockups
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
