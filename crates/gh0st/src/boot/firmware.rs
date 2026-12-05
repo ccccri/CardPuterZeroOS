@@ -130,6 +130,9 @@ fn program() -> Vec<u8> {
         p.command(SPI, 0, cmd);
     }
     mark(&mut c, &t);
+    // After a reboot the panel still shows the bye screen: dark while the
+    // picture goes over it, or the two show cut across each other.
+    p.command(SPI, 0, &[0x28]);
     p.area(&c, c.bounds());
     p.command(SPI, 0, &[0x29]);
     p.0
@@ -157,7 +160,8 @@ impl Panel {
             mem: vec![0; 320 * 240],
             window: (0, 0, 0, 0),
             at: (0, 0),
-            on: false,
+            // As a reboot leaves it.
+            on: true,
             delay_ms: 0,
         };
         assert_eq!(&bin[..16], MAGIC);
@@ -207,6 +211,7 @@ impl Panel {
             0x2a => (self.window.0, self.window.2) = (be(0), be(2)),
             0x2b => (self.window.1, self.window.3) = (be(0), be(2)),
             0x2c => self.at = (self.window.0, self.window.1),
+            0x28 => self.on = false,
             0x29 => self.on = true,
             _ => {}
         }
@@ -214,6 +219,7 @@ impl Panel {
 
     fn write(&mut self, d: &[u8]) {
         assert!(d.len().is_multiple_of(2), "half a pixel");
+        assert!(!self.on, "drawn in sight");
         for px in d.chunks(2) {
             let (x, y) = self.at;
             assert!(y <= self.window.3, "past the window");

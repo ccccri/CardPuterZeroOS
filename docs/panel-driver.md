@@ -104,7 +104,7 @@ path without changes.
 ### Boot
 
 Before the kernel, the firmware draws the same picture, without the bar (docs/image-build.md, Kernel
-and boot). The panel keeps it until the splash's first send.
+and boot). The panel keeps it until the splash's first send.\nThe firmware turns the display off while it writes, so a reboot never shows the two screens cut\nacross each other.
 
 `gh0st boot` runs as `fb_load.service`, through gh0st's drop-in. It shows "M5Stack | Gh0st OS" in
 white on black with a moving bar until setup or the shell takes the panel.
