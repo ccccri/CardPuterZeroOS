@@ -21,7 +21,7 @@ want=${named:-0.5.2}+
 # check run by these paths. pkexec refuses a symlink, so they are hard links.
 links="/usr/libexec/gh0st-helper /usr/libexec/gh0st-askpass /usr/libexec/gh0st-root-check"
 names="gh0st gh0st-camera gh0st-files gh0st-keyboard gh0st-keyring gh0st-media
-gh0st-settings gh0st-store gh0st-term gh0st-text gh0st-update"
+gh0st-settings gh0st-store gh0st-term gh0st-text gh0st-update gh0st-desktop"
 
 die() {
     echo "error: $*" >&2
