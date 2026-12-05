@@ -564,8 +564,8 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
             ("switcher", switcher_scene(&t, stock, 2, 1)),
             ("boot", boot(&t, Some(96))),
             ("boot-rest", boot(&t, None)),
-            ("boot-out-mark", boot_out(&t, 440)),
-            ("boot-out-window", boot_out(&t, 700)),
+            ("boot-out-mark", boot_out(&t, 307)),
+            ("boot-out-window", boot_out(&t, 489)),
             ("lock", lock(&t, None, true, None)),
             ("lock-unlocking", unlocking(&t, stock)),
             (
