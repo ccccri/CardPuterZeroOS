@@ -1,6 +1,7 @@
 //! Pixels for every gh0st program: an RGB565 canvas, baked fonts and icons,
 //! the shared widgets, and the ways a frame leaves the process.
 
+pub mod boot_art;
 pub mod canvas;
 pub mod cells;
 pub mod color;

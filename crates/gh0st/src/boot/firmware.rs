@@ -1,7 +1,7 @@
 //! The firmware's splash: a SPLASH ASM program (raspberrypi/utils,
 //! `splashasm`) that `start.elf` runs before it loads the kernel, from
-//! `splash_screen=` in config.txt. It draws the mark where `gh0st boot`
-//! draws it, without the bar: nothing moves until `gh0st boot` adds it. The
+//! `splash_screen=` in config.txt. It draws what `gh0st boot`
+//! draws, without the bar: nothing moves until `gh0st boot` adds it. The
 //! firmware waits out every delay before it loads the kernel, so the
 //! program has none but the panel's wake.
 //!
@@ -138,7 +138,7 @@ fn program() -> Vec<u8> {
 /// `gh0st boot`'s first frame with the bar's place left empty.
 fn mark(c: &mut Canvas, t: &Theme) -> Rect {
     let bar = widgets::splash(c, t, Some(0));
-    c.fill(bar, t.c.bg);
+    c.fill(bar, gh0st_ui::theme::PANEL_OFF);
     bar
 }
 
@@ -239,7 +239,7 @@ fn it_draws_gh0st_boots_first_frame_without_the_bar() {
     let bar = mark(&mut c, &t);
     let p = Panel::run(&program());
     assert!(p.on, "the display is never turned on");
-    assert!(p.screen() == c.pixels(), "not the mark alone");
+    assert!(p.screen() == c.pixels(), "not the picture alone");
     widgets::splash_bar(&mut c, &t, bar, Some(0));
     let mut boot = Canvas::new(t.m.width, t.m.height);
     widgets::splash(&mut boot, &t, Some(0));

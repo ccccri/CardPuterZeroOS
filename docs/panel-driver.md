@@ -103,11 +103,11 @@ path without changes.
 
 ### Boot
 
-Before the kernel, the firmware draws the same mark, without the bar (docs/image-build.md, Kernel
+Before the kernel, the firmware draws the same picture, without the bar (docs/image-build.md, Kernel
 and boot). The panel keeps it until the splash's first send.
 
-`gh0st boot` runs as `fb_load.service`, through gh0st's drop-in. It shows the mark with a moving
-bar until setup or the shell takes the panel.
+`gh0st boot` runs as `fb_load.service`, through gh0st's drop-in. It shows "M5Stack | Gh0st OS" in
+white on black with a moving bar until setup or the shell takes the panel.
 
 - It finds the panel's fbdev and DRM nodes through sysfs, with inotify on `/dev`. udev's
   names for them (`/dev/fb_lcd`) come seconds later on a busy boot.
@@ -127,7 +127,12 @@ frame, so its first write lands after the splash's last. The splash stops when:
 - SIGTERM;
 - 60 s pass. The bar then rests empty.
 
-Its last frame stays on the glass until the drawer's first full write. The unit stays active once
+Its last frame stays on the glass until the drawer's first full write.
+
+**The way out.** Once a boot, the shell plays 860 ms over its first frame before it shows it. The
+words leave, the mark moves to the middle and fills in the accent. Its four diamonds then fly apart
+as a window onto the frame grows. Keys pressed meanwhile wait. With animations off, or when the
+shell starts again, there is none. The unit stays active once
 it exits, so it runs once a boot. If `gh0st boot` crashes, the unit runs `fb_load` once so the
 panel still turns on.
 

@@ -207,7 +207,7 @@ kernel pointers are root-only, and core dumps go nowhere. The hostname is
 - The firmware lights the panel before the kernel, from
   `splash_screen=gh0st-splash.bin`. That file is a Raspberry Pi
   SPLASH ASM program (raspberrypi/utils, `splashasm`): the panel's init
-  and the mark where `gh0st boot` draws it, without the bar. The firmware
+  and what `gh0st boot` draws, without the bar. The firmware
   waits out a program's delays before it loads the kernel, so it animates
   nothing. `crates/gh0st/src/boot/firmware.rs` writes the program and
   checks it on a simulated panel. `gh0st boot` adds the moving bar.

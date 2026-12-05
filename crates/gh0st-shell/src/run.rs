@@ -45,6 +45,8 @@ use gh0st_core::script::{Script, Step};
 use gh0st_core::sound::Sound;
 use gh0st_core::status::{self, Net, Watch};
 use gh0st_core::usage::{self, Sampler};
+use gh0st_ui::boot_art;
+use std::time::Duration;
 use gh0st_ui::display::{Display, Frames};
 use gh0st_ui::drm;
 use gh0st_ui::fb::{self, Framebuffer};
@@ -506,6 +508,8 @@ struct Shell {
     services: Services,
     /// Under `--sim`: tests may swap the programs that check passwords.
     sim: bool,
+    /// The first frame of this boot comes out of the boot splash.
+    boot_out: bool,
     /// USB drives: when to mount them, and where to look.
     drives: crate::drives::Drives,
     drive_src: Option<crate::drives::Source>,
@@ -789,6 +793,7 @@ impl Shell {
             },
             drives: crate::drives::Drives::default(),
             sim: sim.is_some(),
+            boot_out: false,
             cgroups: if on_device { Cgroups::own() } else { None },
             bye: None,
             ask_switch: false,
@@ -853,6 +858,9 @@ impl Shell {
             let path = dir.join("gh0st-lock");
             s.tries = Tries::load(&path, password::boottime());
             s.tries_path = Some(path);
+            // Once a boot: a shell started again finds the marker.
+            let marker = dir.join("gh0st-boot-out");
+            s.boot_out = !marker.exists() && std::fs::write(&marker, b"").is_ok();
         }
         // A sim asks for its test's app; a device checks each helper.
         // A shell that stopped in the dark left Wi-Fi off.
@@ -6632,6 +6640,7 @@ impl Shell {
             }
         }
         let drawn = Instant::now();
+        self.leave_splash();
         let rows = if self.full_flush {
             self.full_flush = false;
             self.display.flush_all(&self.canvas);
@@ -6675,6 +6684,34 @@ impl Shell {
             rt::notify("READY=1");
         }
         self.first_frame = false;
+    }
+
+    /// Plays the boot splash's way out over the frame in the canvas, once.
+    /// It blocks for under a second, and keys wait for it. The flush that
+    /// follows puts the frame itself on the panel.
+    fn leave_splash(&mut self) {
+        if !std::mem::take(&mut self.boot_out) {
+            return;
+        }
+        self.full_flush = true;
+        if !self.config.animations() {
+            return;
+        }
+        let art = boot_art::Art::load();
+        let accent = self.t.c.accent;
+        let mut frame = Canvas::new(self.canvas.width(), self.canvas.height());
+        let start = rt::now_ms();
+        loop {
+            let at = rt::now_ms();
+            let t = at - start;
+            if t >= boot_art::OUT_MS {
+                return;
+            }
+            boot_art::reveal(&mut frame, &art, &self.canvas, accent, t);
+            self.display.flush_all(&frame);
+            let spent = rt::now_ms() - at;
+            std::thread::sleep(Duration::from_millis(BOOT_FRAME_MS.saturating_sub(spent)));
+        }
     }
 
     fn draw_low_battery(&mut self) {
@@ -6796,6 +6833,8 @@ const APP_KEYBOARD_NODE_MS: u64 = 1000;
 /// A sandboxed app that fails sooner than this after its start gets a
 /// hint that its sandbox may be why.
 const EARLY_EXIT_MS: u64 = 5000;
+/// A frame of the boot splash's way out.
+const BOOT_FRAME_MS: u64 = 33;
 
 fn audio(exe: Option<&Path>, verb: &str, pgid: Option<i32>) {
     audio_of(exe, verb, pgid, None);
