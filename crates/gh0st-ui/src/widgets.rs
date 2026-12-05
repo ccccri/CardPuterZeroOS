@@ -3,6 +3,7 @@
 //! into a rect it is given and takes every size and colour from the theme.
 //! docs/design.md says how they are used.
 
+use crate::boot_art;
 use crate::canvas::Canvas;
 use crate::color::{Color, mix};
 use crate::font::Font;
@@ -2364,34 +2365,24 @@ pub fn progress_bar(
     }
 }
 
-/// The boot splash, the whole screen: the mark centred and under it a bar.
-/// The firmware draws the mark alone in the same place before the kernel.
-/// With a phase the bar moves; without it, it rests empty. Returns the bar,
-/// the only part that changes between frames.
+/// The boot splash, the whole screen: "M5Stack | Gh0st OS" and a thin bar
+/// near the foot. The firmware draws the same without the bar before the
+/// kernel. With a phase the bar moves; without it, it rests empty. Returns
+/// the bar, the only part that changes between frames.
 pub fn splash(c: &mut Canvas, t: &Theme, phase: Option<u8>) -> Rect {
-    let s = IconSize::Splash as i32;
-    let (w, h) = (c.width(), c.height());
-    let (top, bottom) = icon::icon(LOGO, IconSize::Splash).map_or((0, s), |m| m.ink_rows());
-    let y = (h - (bottom - top)) / 2 - top;
-    let all = c.bounds();
-    c.fill(all, t.c.bg);
-    icon::draw(c, LOGO, IconSize::Splash, (w - s) / 2, y, t.c.fg);
-    let bw = t.m.splash_bar_w;
-    let bar = Rect::new(
-        (w - bw) / 2,
-        y + bottom + t.m.splash_gap,
-        bw,
-        t.m.progress_bar_h,
-    );
+    boot_art::still(c, &boot_art::Art::load());
+    let (bw, bh) = (t.m.splash_bar_w, t.m.splash_bar_h);
+    let y = c.height() - t.m.splash_foot - bh;
+    let bar = Rect::new((c.width() - bw) / 2, y, bw, bh);
     splash_bar(c, t, bar, phase);
     bar
 }
 
 /// Redraws only the splash's bar, for the next frame.
 pub fn splash_bar(c: &mut Canvas, t: &Theme, bar: Rect, phase: Option<u8>) {
-    c.fill(bar, t.c.bg);
+    c.fill(bar, theme::PANEL_OFF);
     match phase {
-        Some(p) => progress_bar(c, t, bar, None, p, t.c.fg),
+        Some(p) => progress_bar(c, t, bar, None, p, t.c.accent),
         None => c.round_rect(bar, bar.h / 2, t.c.border),
     }
 }

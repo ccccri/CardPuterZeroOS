@@ -1,6 +1,6 @@
 //! `gh0st boot`: the boot splash, run by `fb_load.service` as root. It waits
-//! for the panel, turns it on with the mark already in the buffer, and moves
-//! a bar under the mark until setup or the shell opens the panel
+//! for the panel, turns it on with the picture already in the buffer, and moves
+//! a bar under it until setup or the shell opens the panel
 //! (docs/panel-driver.md, Boot).
 
 // Off Linux only `--sim` runs.
@@ -588,36 +588,28 @@ mod tests {
     }
 
     #[test]
-    fn the_mark_sits_centred_with_the_bar_under_it() {
+    fn the_bar_sits_centred_under_the_picture() {
         let t = Theme::default();
         let mut c = Canvas::new(t.m.width, t.m.height);
         let bar = widgets::splash(&mut c, &t, None);
-        let (mut x0, mut x1, mut y0, mut y1) = (i32::MAX, 0, i32::MAX, 0);
-        for y in 0..bar.y {
-            for x in 0..t.m.width {
-                if c.get(x, y) != t.c.bg {
-                    x0 = x0.min(x);
-                    x1 = x1.max(x);
-                    y0 = y0.min(y);
-                    y1 = y1.max(y);
-                }
-            }
-        }
-        let mid = t.m.width - 1;
-        assert!((x0 + x1 - mid).abs() <= 1, "mark spans {x0}..{x1}");
         assert!((bar.x * 2 + bar.w - t.m.width).abs() <= 1);
-        let below = t.m.height - 1 - y1;
-        assert!((y0 - below).abs() <= 1, "mark rows {y0}..{y1}");
-        assert_eq!(
-            bar.y,
-            y1 + 1 + t.m.splash_gap,
-            "the bar hangs under the mark"
+        assert_eq!(bar.bottom(), t.m.height - t.m.splash_foot);
+        let black = gh0st_ui::theme::PANEL_OFF;
+        let last = (0..bar.y)
+            .rev()
+            .find(|&y| (0..t.m.width).any(|x| c.get(x, y) != black));
+        assert!(
+            last.is_some_and(|y| y + t.m.splash_foot < bar.y),
+            "clear of the picture"
         );
-        let lit = (bar.x..bar.right()).filter(|&x| c.get(x, bar.y + 1) == t.c.fg);
-        assert_eq!(lit.count(), 0, "the rest frame has no segment");
+        let lit = |c: &Canvas| {
+            (bar.x..bar.right())
+                .filter(|&x| c.get(x, bar.y + 1) == t.c.accent)
+                .count()
+        };
+        assert_eq!(lit(&c), 0, "the rest frame has no segment");
         widgets::splash_bar(&mut c, &t, bar, Some(128));
-        let lit = (bar.x..bar.right()).filter(|&x| c.get(x, bar.y + 1) == t.c.fg);
-        assert!(lit.count() > 0, "the segment is white");
+        assert!(lit(&c) > 0, "the segment is the accent");
     }
 
     #[cfg(target_os = "linux")]

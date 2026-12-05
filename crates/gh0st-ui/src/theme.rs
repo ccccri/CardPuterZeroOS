@@ -389,9 +389,10 @@ pub struct Metrics {
     pub slider_gap: i32,
     /// A progress bar's own height, under its label.
     pub progress_bar_h: i32,
-    /// The boot splash: the mark, this gap, then a bar this wide.
-    pub splash_gap: i32,
+    /// The boot splash's bar: its size and the room under it.
+    pub splash_foot: i32,
     pub splash_bar_w: i32,
+    pub splash_bar_h: i32,
     /// Setup's training, a game drawn on the design system.
     pub lesson: Lesson,
 }
@@ -1366,8 +1367,9 @@ pub const CARDPUTER: Metrics = Metrics {
     knob_r: 5,
     slider_gap: 8,
     progress_bar_h: 4,
-    splash_gap: 20,
+    splash_foot: 12,
     splash_bar_w: 96,
+    splash_bar_h: 2,
     lesson: Lesson {
         small_h: 15,
         text_h: 18,
@@ -1481,6 +1483,8 @@ pub fn on_tint(tint: Color) -> Color {
 /// The panel while the screen is off. With M5's backlight driver the LED
 /// never goes fully out, so this is what shows, on every palette.
 pub const PANEL_OFF: Color = crate::color::rgb(0, 0, 0);
+/// The boot screen's words and mark, white on `PANEL_OFF`.
+pub const BOOT_WHITE: Color = crate::color::rgb(255, 255, 255);
 
 /// Marks over a photo or a video: light ink on a dark plate on every
 /// palette, since the picture's colours are its own.
