@@ -10,7 +10,9 @@ use crate::theme::{BOOT_WHITE, PANEL_OFF};
 use crate::{Color, Rect};
 
 /// How long the way out takes.
-pub const OUT_MS: u64 = 860;
+pub const OUT_MS: u64 = 600;
+/// The clock `reveal`'s steps are written on, played in `OUT_MS`.
+const STEPS_MS: u64 = 860;
 
 /// The words and the rule between them: a grey picture of the panel's size,
 /// white on black, set in Inter (SIL OFL, as the other faces).
@@ -182,11 +184,12 @@ pub fn reveal(c: &mut Canvas, art: &Art, next: &Canvas, accent: Color, t: u64) {
         }
         return;
     }
+    let t = t * STEPS_MS / OUT_MS;
     let part = |from: u64, long: u64| t.saturating_sub(from) as f32 / long as f32;
     let gone = ease_out(part(0, 165));
     let moved = ease_in_out(part(60, 270));
     let fill = ease_out(part(250, 125));
-    let open = ease_in_out(part(455, OUT_MS - 455));
+    let open = ease_in_out(part(455, STEPS_MS - 455));
     c.fill(c.bounds(), PANEL_OFF);
     let left = ((1.0 - gone) * 255.0) as u8;
     words(c, art, left as u32);
@@ -250,12 +253,12 @@ mod tests {
         still(&mut before, &art);
         assert!(c.pixels() == before.pixels());
         // Before the window opens: four filled diamonds in the accent.
-        reveal(&mut c, &art, &next, MINT.accent, 440);
+        reveal(&mut c, &art, &next, MINT.accent, 307);
         for (x, y) in MIDDLES {
             assert_eq!(c.get(x, y), MINT.accent, "{x},{y}");
         }
         assert_eq!(c.get(60, 85), PANEL_OFF, "the words left");
-        reveal(&mut c, &art, &next, MINT.accent, 700);
+        reveal(&mut c, &art, &next, MINT.accent, 489);
         assert_eq!(c.get(160, 85), 0x1234);
         assert_eq!(c.get(0, 0), PANEL_OFF);
         reveal(&mut c, &art, &next, MINT.accent, OUT_MS);

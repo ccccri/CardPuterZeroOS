@@ -129,7 +129,7 @@ frame, so its first write lands after the splash's last. The splash stops when:
 
 Its last frame stays on the glass until the drawer's first full write.
 
-**The way out.** Once a boot, the shell plays 860 ms over its first frame before it shows it. The
+**The way out.** Once a boot, the shell plays 600 ms over its first frame before it shows it. The
 words leave, the mark moves to the middle and fills in the accent. Its four diamonds then fly apart
 as a window onto the frame grows. Keys pressed meanwhile wait. With animations off, or when the
 shell starts again, there is none. The unit stays active once
