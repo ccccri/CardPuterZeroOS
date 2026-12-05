@@ -44,8 +44,8 @@ Store app: reads those files and watches them with inotify
   1.2 MB (less compressed). Icons download once each, about 45 KB, and
   are kept at 48 px; an icon downloads again only when its URL or the
   app's version changes.
-  Screenshots come one at a time, when the user opens them, and are kept
-  in a 4 MB cache.
+  Screenshots come when the user opens an app's page, one at a time, and
+  are kept in a 4 MB cache.
 - **No network at open.** The Store shows the list it has. It refreshes
   when the user asks, and with the daily update check when that is on.
   Every engine run then posts one notice, "3 app updates" with the first
@@ -239,16 +239,32 @@ share code, summary and author. With updates waiting, Find moves to 5 and
 Installed, Update, a percent or Queued. Left and Right step to the next
 category.
 
-**An app's page.** The icon, name, author, version and size, a pill for
-Installed or Update, then a blue pill for each of M5's permission words. Under the screen sit what it can do: Shots, the main action
-(Install, Update or Open, which Enter does too) and Delete, held. While it
-works the main chip shows the percent. One chip goes on 6, two on 5 and 7,
-three on 5, 6 and 7.
+**An app's page.** One document that scrolls under the top bar. Its head
+has the icon (44 px), the name, "by" and the author, and the version and
+size. Under them is one row of pills: Installed or Update first, then a
+blue pill for each of M5's permission words. Then come a rule, the
+description, up to six screenshots two to a row, and the package, category
+and licence. The top bar says only Store while the head's name shows. It
+takes the name once that has scrolled away. Under the screen sit what it
+can do: Shots, the main action (Install, Update or Open, which Enter does
+too) and Delete, held. While it works the main chip shows the percent, and
+a bar takes the pills' place. One chip goes on 6, two on 5 and 7, three on
+5, 6 and 7. With a pointer, the wheel or a drag scrolls the page, and a
+click on a small screenshot opens it.
+
+**The page's screenshots.** They start to come as the page opens, so they
+are there when the user looks. A thumbnail that is not in yet is a frame
+with a picture icon. One curl runs at a time, as before. The viewer's
+picture jumps the queue. One that fails keeps its icon and is not asked for
+again until the user looks at it. Leaving the page stops the queue. At idle
+nothing runs. The cost: an app the user only glances at downloads up to six
+pictures, within the same 4 MB cache. The page keeps their small copies in
+memory, six of 147x78 at most, and the viewer one full picture as before.
 
 | Key | Home | A list | App page | Screenshot |
 |---|---|---|---|---|
 | Enter | open the tile | open the app's page | install, update or open | try again |
-| Arrows | move | move; Left and Right, the category | scroll the description | the previous or next one |
+| Arrows | move | move; Left and Right, the category | scroll the page | the previous or next one |
 | 5, 6, 7 | Find; Update all | Find; Update all | Shots, the main action, Delete | |
 | s, u, r | find, update all, refresh | the same | | |
 | Esc | hold to close | back home | back to the list | back to the page |
@@ -271,6 +287,6 @@ which held every deb it downloaded, and says how much came back.
 
 **Budgets.** A first frame from the cache in under 150 ms. No wakeups at
 idle. Icons decode only for rows near the selection, 20 px, at most 24 kept.
-One screenshot in memory. No CJK font. Titles are in English; M5's
+One full screenshot in memory. No CJK font. Titles are in English; M5's
 `zh-CN` and `ja` text is not shown. PSS is measured against M5's Store
 with `scripts/measure.sh` and recorded in `hardware-facts.md`.

@@ -395,6 +395,19 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             progress: None,
             keys: "",
         },
+        // The app's page scrolled.
+        Scene {
+            name: "19-detail-scrolled",
+            fixture: c,
+            progress: None,
+            keys: "enter\nwait\nenter\nwait\nx\nwait\nx\nwait\nx\nwait\nx",
+        },
+        Scene {
+            name: "20-detail-foot",
+            fixture: c,
+            progress: None,
+            keys: "enter\nwait\nenter\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx\nwait\nx",
+        },
         Scene {
             name: "17-help",
             fixture: c,
@@ -464,14 +477,32 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A 320x170 picture of bars, standing for an app's own screenshot.
+fn stand_in(to: &Path) -> bool {
+    use gh0st_app::gfx::{Canvas, Rect};
+    use gh0st_ui::snapshot;
+    let t = gh0st_app::gfx::theme::Theme::default();
+    let mut c = Canvas::new(t.m.width, t.m.height);
+    c.fill(c.bounds(), t.c.surface);
+    for i in 0..16 {
+        let h = 20 + (i * 37) % 100;
+        c.fill(Rect::new(12 + i * 19, 150 - h, 12, h), t.c.accent);
+    }
+    c.fill(Rect::new(12, 12, 130, 10), t.c.fg);
+    snapshot::write_png(&c, to, 1).is_ok()
+}
+
 /// The catalog, its about file, the icon pack from the art folder, and the
 /// first screenshot of AcidZero in the cache as a fetched one would be.
 fn write_catalog(state: &Path, art: Option<&Path>, cache: &Path) {
     let mut c = catalog();
     let mut about = String::new();
+    // Without art, a drawn stand-in, so the page's thumbnails show.
+    let drawn = cache.join("stand-in.png");
     let shot = art
         .map(|a| a.join("acidzero.shot0.png"))
-        .filter(|p| p.is_file());
+        .filter(|p| p.is_file())
+        .or_else(|| stand_in(&drawn).then_some(drawn));
     let shot_sha = shot
         .as_deref()
         .and_then(gh0st_core::store::file_sha256)
