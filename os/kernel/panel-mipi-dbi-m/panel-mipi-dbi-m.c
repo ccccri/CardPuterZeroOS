@@ -815,6 +815,7 @@ static void panel_mipi_dbi_enable(struct drm_simple_display_pipe *pipe,
     struct panel_mipi_dbi_device *panel = to_panel_mipi_dbi_device(dbidev);
     struct mipi_dbi *dbi = &dbidev->dbi;
     int ret, idx;
+    ktime_t t0, t1, t2, t3;
 
     if (!drm_dev_enter(pipe->crtc.dev, &idx))
         return;
@@ -823,7 +824,9 @@ static void panel_mipi_dbi_enable(struct drm_simple_display_pipe *pipe,
 
     mutex_lock(&panel->display_lock);
 
+    t0 = ktime_get();
     ret = mipi_dbi_poweron_conditional_reset(dbidev);
+    t1 = ktime_get();
     if (ret < 0)
         goto out_exit;
     if (!ret) {
@@ -835,10 +838,16 @@ static void panel_mipi_dbi_enable(struct drm_simple_display_pipe *pipe,
         mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_OFF);
     }
     panel_mipi_dbi_tune(panel);
+    t2 = ktime_get();
 
     panel_mipi_dbi_enable_flush(dbidev, plane_state);
+    t3 = ktime_get();
     if (!ret)
         mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_ON);
+    drm_info(pipe->crtc.dev,
+         "gh0st-timing: skipped %d, reset %lld ms, init %lld ms, first send %lld ms, display on %lld ms\n",
+         ret, ktime_ms_delta(t1, t0), ktime_ms_delta(t2, t1),
+         ktime_ms_delta(t3, t2), ktime_ms_delta(ktime_get(), t3));
 out_exit:
     mutex_unlock(&panel->display_lock);
     drm_dev_exit(idx);
