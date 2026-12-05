@@ -228,8 +228,10 @@ fn draw_status(
     }
     match s.net {
         Net::Wifi(level) => {
-            x -= WIFI_W;
-            wifi_fan(c, t, x, inner.y + 4, level);
+            // The fan takes the room the bars had and reaches 1 px into
+            // each gap, so nothing else on the bar moves or drops out.
+            x -= WIFI_W - 2;
+            wifi_fan(c, t, x - 1, inner.y + 4, level);
             x -= 8;
         }
         Net::Ethernet => {
