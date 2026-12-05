@@ -826,11 +826,19 @@ static void panel_mipi_dbi_enable(struct drm_simple_display_pipe *pipe,
     ret = mipi_dbi_poweron_conditional_reset(dbidev);
     if (ret < 0)
         goto out_exit;
-    if (!ret)
+    if (!ret) {
         panel_mipi_dbi_commands_execute(dbi, dbidev->driver_private);
+        /*
+         * The init sequence ends with display on, over memory that no
+         * frame has reached yet. Stay dark until the first one has.
+         */
+        mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_OFF);
+    }
     panel_mipi_dbi_tune(panel);
 
     panel_mipi_dbi_enable_flush(dbidev, plane_state);
+    if (!ret)
+        mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_ON);
 out_exit:
     mutex_unlock(&panel->display_lock);
     drm_dev_exit(idx);
