@@ -39,6 +39,19 @@ jobs:
           restore-keys: fork-${{ runner.os }}-
       - name: Device build
         run: cargo build --release --target aarch64-unknown-linux-musl
+      # The firmware's boot program is a committed file that a test writes.
+      - name: Write the firmware splash
+        run: |
+          f=os/packages/gh0st-panel-modules/root/usr/lib/gh0st/boot/gh0st-splash.bin
+          [ -f "$f" ] || exit 0
+          GH0ST_SPLASH_WRITE=1 cargo test -p gh0st firmware
+          mkdir -p splash-out && cp "$f" splash-out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-splash
+          path: splash-out/
+          if-no-files-found: ignore
+          retention-days: 14
       # Our writer of the firmware's boot picture against Raspberry Pi's own
       # assembler, pinned. A build without the boot screen skips this.
       - name: The firmware's picture, byte for byte
