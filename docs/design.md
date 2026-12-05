@@ -530,6 +530,12 @@ sides, an app never shows twice.
 Esc held 0.7 s on home, or Power in the menu, asks "Restart?". 6 Restart
 is a held chip, as All in the switcher: every app closes first. A tap says
 to hold it, and Esc cancels. A tap of Esc on home says "Hold Esc for power".
+
+While Esc is down on home, a capsule floats above the chips over a dimmed
+screen. Its round badge in `warning` holds the power mark. The fill grows out
+of the badge to the end in 0.7 s, and the words change colour under it. Let
+go early, and the fill runs back as fast as it grew, under "Hold Esc for
+power".
 There is no Off: the side switch powers off, through a full shutdown. While
 the system goes down, restarting or shutting down, the screen shows the mark,
 "Gh0st OS" and which it is. A flat battery shuts down with the power still
