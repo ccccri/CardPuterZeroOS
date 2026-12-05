@@ -65,6 +65,18 @@ verify() {
     done
 }
 
+# The firmware's boot picture, if this folder carries one. It lives on the
+# boot partition, where config.txt's splash_screen= names it.
+splash=/boot/firmware/gh0st-splash.bin
+new_splash() {
+    [ -f "$here/gh0st-splash.bin" ] && [ -f "$splash" ]
+}
+
+put_splash() {
+    cp "$1" "$splash.new"
+    mv -f "$splash.new" "$splash"
+}
+
 version() {
     dpkg-query -W -f='${Version}' gh0st
 }
@@ -76,6 +88,7 @@ show() {
     echo "would replace:"
     for n in $(targets); do echo "  /usr/bin/$n"; done
     echo "would relink to /usr/bin/gh0st: $links"
+    ! new_splash || echo "would replace the boot picture $splash"
     case $(version) in
         "$want"*) echo "version: ok" ;;
         *) echo "version: NOT $want, install would refuse" ;;
@@ -102,6 +115,10 @@ do_install() {
         echo "keeping the backup already in $backup ($(cat "$backup/VERSION"))"
     fi
     for n in $(targets); do put "$here/$n" "/usr/bin/$n"; done
+    if new_splash; then
+        [ -f "$backup/gh0st-splash.bin" ] || cp "$splash" "$backup/gh0st-splash.bin"
+        put_splash "$here/gh0st-splash.bin"
+    fi
     relink
     sync
     echo "installed. Reboot now: sudo reboot"
@@ -116,6 +133,7 @@ do_rollback() {
         die "gh0st is now $(version), the backup is $(cat "$backup/VERSION"). Use: apt-get install --reinstall gh0st gh0st-term gh0st-camera gh0st-media"
     (cd "$backup/bin" && sha256sum --quiet -c ../SHA256SUMS) || die "the backup is damaged"
     for f in "$backup"/bin/gh0st*; do put "$f" "/usr/bin/$(basename "$f")"; done
+    [ ! -f "$backup/gh0st-splash.bin" ] || put_splash "$backup/gh0st-splash.bin"
     relink
     sync
     echo "the release's programs are back. Reboot now: sudo reboot"
