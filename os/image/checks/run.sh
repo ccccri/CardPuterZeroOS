@@ -115,10 +115,40 @@ for o in $(sed -n 's/^dtoverlay=\([^,]*\).*/\1/p' "$build/bootfs/config.txt"); d
     grep -qx "::/overlays/$o.dtbo" "$build/overlays.list" || missing="$missing $o"
 done
 if [ -z "$missing" ]; then ok "all overlays in config.txt present"; else bad "missing overlays:$missing"; fi
+# Cap apps load this one at run time for the Cap CC1101's NFC chip.
+if grep -qx "::/overlays/spi0-spidev2-gpio22-overlay.dtbo" "$build/overlays.list"; then
+    ok "the Cap NFC overlay is present"
+else
+    bad "spi0-spidev2-gpio22-overlay missing"
+fi
 if mdir -b -i "$build/boot.vfat" ::/ | grep -qiE 'initramfs|2712|start4'; then
     bad "Pi 4/5 or initramfs files on the boot partition"
 else
     ok "boot files are CM0 only"
+fi
+# The Wi-Fi node has a country map, or brcmfmac never sends the country to
+# the firmware. M5's overlay gets it from os/kernel/m5-patches.
+wifi=/soc/mmcnr@7e300000/wifi@1
+if fdtoverlay -i "$build/bootfs/bcm2710-rpi-cm0.dtb" -o "$build/cm0-v5.dtb" \
+        "$build/bootfs/overlays/cardputerzero-v5-overlay.dtbo" 2>/dev/null &&
+   fdtget "$build/cm0-v5.dtb" "$wifi" brcm,ccode-map-trivial >/dev/null 2>&1; then
+    ok "the Wi-Fi node has a country map"
+else
+    bad "the Wi-Fi node has no country map"
+fi
+# M5's start.elf and fixup.dat, a pair, and the splash config.txt names.
+m5fw=$(jq -r '.git[] | select(.name == "cardputerzero-pi-gen") | .files | to_entries[] |
+    "\(.value)  \(.key | split("/") | last)"' "$LOCK")
+if (cd "$build/bootfs" && echo "$m5fw" | sha256sum -c --quiet 2>/dev/null); then
+    ok "M5's start.elf and fixup.dat"
+else
+    bad "start.elf or fixup.dat is not M5's"
+fi
+splash=$(sed -n 's/^splash_screen=//p' "$build/bootfs/config.txt")
+if [ -n "$splash" ] && [ -s "$build/bootfs/$splash" ]; then
+    ok "the firmware splash is present"
+else
+    bad "splash_screen missing or its file absent"
 fi
 
 # The rest needs the tree: extract it once.

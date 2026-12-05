@@ -15,6 +15,7 @@ os/build.sh debs            # build our packages and the drivers
 os/build.sh image release   # os/out/gh0st-release-YYYYMMDD.img.xz
 os/build.sh check release   # tier 1 checks
 os/build.sh smoke           # first boot of the image in QEMU, about 10 min
+os/build.sh sdk             # the SDK kit for C, C++ and Python apps, os/out/sdk
 ```
 
 A clean build takes about ten minutes. `.github/workflows/os.yml` runs the
@@ -105,7 +106,9 @@ still builds, but maintainer scripts run without `/proc`.
 wpa_supplicant, BlueZ, PipeWire and ffmpeg. Raspberry Pi builds come only
 where `lock.json` pins them: the kernel, `raspi-firmware`, the Wi-Fi and
 Bluetooth firmware, libcamera and its IPA, libpisp, TensorFlow Lite (the
-IPA needs it) and `vcgencmd`. The device itself has no Raspberry Pi apt
+IPA needs it), `vcgencmd`, `pinctrl` and `dtoverlay`. Cap apps run the last two
+to reach the Cap CC1101's NFC chip, and the image ships M5's
+`spi0-spidev2-gpio22-overlay` for them. The device itself has no Raspberry Pi apt
 source. What Store apps need from Raspberry Pi has `use: repo` in
 `lock.json`: our repo publishes it and the image leaves it out. That is the
 full `firmware-atheros`, `firmware-mediatek` and `firmware-realtek`, and
@@ -115,8 +118,9 @@ the live index has moved on (libcamera-ipa 0.8, kernel 6.18.60), so a build
 from it would not resolve.
 
 **Base apps.** gh0st, Settings, Updates, the Store, the terminal, Files,
-Text, Media, Camera, Keyboard and Keyring, which are ours, and the stock
-Recorder at the version the dev device runs. M5's AppStore, Camera, Files
+Text, Media, Camera, Keyboard and Keyring, which are ours, the HDMI
+desktop (`gh0st-desktop`, `docs/desktop.md`), and the stock Recorder at
+the version the dev device runs. M5's AppStore, Camera, Files
 and Music are not in the image: migration `0002-store` removes the AppStore
 from older devices, `0003-camera` swaps M5's Camera for ours, and
 `0004-files-media` swaps M5's Files and Music for Files and Media, keeping
@@ -142,8 +146,7 @@ Only `gpg` is in, not `gnupg`: no agent, no keyserver. `alsa-utils` comes
 without its mixer restore: gh0st-base masks `alsa-restore.service`,
 `alsa-state.service` and its udev rule, so a boot never resets the codec.
 A device flashed before them gets them from the migration
-`0005-app-tools`. What else an app uses but doesn't ask for, the Store
-installs with it (docs/store.md, Extras).
+`0005-app-tools`.
 
 **ffmpeg.** `ffmpeg` and `ffprobe` are in the image for the terminal and
 Store apps. Media's helper links ffmpeg's libraries to decode, and Camera's
@@ -159,7 +162,7 @@ installed.
 | `gh0st-base` | Config only: apt sources and deny pins, dpkg excludes, unit presets, journald off, zram, sysctl, rfkill default, `/tmp` cap, the first-boot grow, udev rules in place of `raspberrypi-sys-mods`, NetworkManager privacy defaults, PipeWire realtime limits without rtkit, Bluetooth audio without a logind seat, the default volume, ALSA's mixer restore masked, the one-time migrations |
 | `gh0st-kernel` | Exact-version Depends on the kernel, drivers and firmware, so they move together |
 | `gh0st-no-initramfs` | Provides `linux-initramfs-tool`: the kernel has ext4 and the SD driver built in |
-| `gh0st-panel-modules` | The 15 M5 drivers and our panel driver, overlays, udev rules, firmware files, keymap, `fb_load` (the fallback if the splash fails) |
+| `gh0st-panel-modules` | The 15 M5 drivers and our panel driver, overlays, udev rules, firmware files, keymap, `fb_load` (the fallback if the splash fails), M5's `start.elf` and `fixup.dat`, the firmware's splash |
 | `gh0st`, `gh0st-term` | Our binaries, `.desktop` files, polkit files, the `gh0st.service` user unit, `gh0st-setup.service`, the boot splash's drop-in for `fb_load.service` |
 | `gh0st-camera` | Camera and its libcamera helper, `gh0st-camd`, built against the pinned libcamera |
 | `gh0st-media` | Media and its decoding helper, `gh0st-mediad` |
@@ -195,10 +198,22 @@ kernel pointers are root-only, and core dumps go nowhere. The hostname is
   The boot partition then keeps only what `boot-files.list` names: the
   CM0's firmware, kernel and dtb, and all overlays. Our four overlays are
   copied in by `gh0st-panel-modules`.
-- Stock Raspberry Pi firmware, not M5's custom `start.elf` with its LCD
-  splash. `gh0st boot` turns the panel on with ours once the kernel is up.
-- `config.txt` is the stock one minus the Pi 4/5 sections, `auto_initramfs`
-  and the splash. `gpu_mem=64` stays first, where Settings edits it.
+- M5's overlay gets a country map on the Wi-Fi node from
+  `os/kernel/m5-patches`. Without it `brcmfmac` never sends the Wi-Fi
+  country to the firmware (`docs/hardware-facts.md`, Wi-Fi country).
+- M5's `start.elf` and its `fixup.dat`, as M5's image ships them (pinned
+  in `lock.json`). `gh0st-panel-modules` diverts raspi-firmware's pair to
+  `.stock`, so a firmware upgrade copies M5's to the boot partition again.
+- The firmware lights the panel before the kernel, from
+  `splash_screen=gh0st-splash.bin`. That file is a Raspberry Pi
+  SPLASH ASM program (raspberrypi/utils, `splashasm`): the panel's init
+  and the mark where `gh0st boot` draws it, without the bar. The firmware
+  waits out a program's delays before it loads the kernel, so it animates
+  nothing. `crates/gh0st/src/boot/firmware.rs` writes the program and
+  checks it on a simulated panel. `gh0st boot` adds the moving bar.
+- `config.txt` is the stock one minus the Pi 4/5 sections and
+  `auto_initramfs`. `gpu_mem=64` stays first, where Settings edits it. The
+  package adds `splash_screen=` to a device's config.txt if it has none.
 - Under KMS the GPU and the camera draw from the 64 MB CMA pool
   (`vc4-kms-v3d,cma-64`), not from `gpu_mem`. Page cache borrows idle CMA
   until the camera needs it.
@@ -242,6 +257,9 @@ reflash. Don't resize those partitions on a computer: a `/home` that no
 longer mounts stops the boot in emergency mode, with nothing on the panel. machine-id and the random seed are made by systemd.
 SSH host keys are made the first time SSH starts, by an `ExecStartPre`
 drop-in: Debian's `sshd-keygen.service` only runs on systemd's first boot.
+gh0st-base's `sshd_config.d/50-gh0st.conf` makes an address that keeps
+failing to log in wait, up to an hour, and turns off root login and X11
+forwarding. The device's password may be short, and it is sudo's too.
 
 ## Checks
 
@@ -255,6 +273,8 @@ drop-in: Debian's `sshd-keygen.service` only runs on systemd's first boot.
   Wi-Fi profiles.
 - Every overlay `config.txt` names is on the boot partition, and nothing for
   other boards.
+- The Wi-Fi node has a country map once M5's overlay is applied to the
+  CM0's dtb.
 - Setup's marker, no UID 1000, root locked.
 - setuid bits survive `mke2fs -d`; the helper is a hard link.
 - Every command in `exec.list` resolves. Our binaries are static, so no
@@ -298,8 +318,7 @@ SSH host keys made on first start is a device test.
 - **Move libcamera:** every `libcamera*` and `python3-libcamera` entry
   takes one version, and the Store's camera set (`rpicam-apps`,
   `python3-picamera2` and theirs, `use: repo`) moves to Raspberry Pi's
-  builds of the same release. The check fails on a split, and the Store
-  mirror's install check fails on a mismatch.
+  builds of the same release. The check fails on a split.
 - **Fix a pinned deb's control:** a `control` object on its lock entry
   sets those fields as the vendor repo is made, with a new `Version`. The
   files stay as they are. `rpicam-apps-encoder` uses it: Raspberry Pi's

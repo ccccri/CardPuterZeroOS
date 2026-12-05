@@ -8,6 +8,7 @@
 //!
 //! Both env vars are optional.
 
+use gh0st_core::player::Playing;
 use gh0st_core::usage::{AppUsage, SystemUsage};
 use gh0st_shell::home::{self, Entry, Home, Icon, Layout, Size};
 use gh0st_shell::power::Power;
@@ -298,6 +299,32 @@ fn lock(t: &Theme, field: Option<usize>, ready: bool, note: Option<(Tone, &str)>
         ready,
         note,
         bell: note.is_some_and(|(_, n)| n.ends_with("notifications")),
+        line: None,
+    };
+    let mut c = grounded(t, true);
+    widgets::lock_screen(&mut c, t, &s, &l);
+    c
+}
+
+/// The lock at rest with what plays, and `waiting` notices.
+fn lock_playing(t: &Theme, on: bool, title: &str, artist: &str, waiting: usize) -> Canvas {
+    let mut s = status(&[], None, "");
+    s.clock = "";
+    let p = Playing {
+        on,
+        title: title.into(),
+        artist: artist.into(),
+    };
+    let (icon, text) = gh0st_shell::lock::playing_line(&p);
+    let count = waiting.to_string();
+    let l = widgets::Lock {
+        clock: "14:32",
+        date: "Sunday 22 November",
+        field: None,
+        ready: true,
+        note: (waiting > 0).then_some((Tone::Info, count.as_str())),
+        bell: waiting > 0,
+        line: Some((icon, &text)),
     };
     let mut c = grounded(t, true);
     widgets::lock_screen(&mut c, t, &s, &l);
@@ -372,8 +399,9 @@ fn password(reason: &str) -> Kind {
     }
 }
 
-/// Home's menu with Lock selected.
-fn home_menu(t: &Theme, stock: Option<&Path>) -> Canvas {
+/// Home's menu with row `sel` selected, scrolled to show it, and the
+/// folder's card over it when `card` names one.
+fn home_menu(t: &Theme, stock: Option<&Path>, sel: usize, card: Option<&str>) -> Canvas {
     let mut c = home(t, stock, Layout::Grid, None);
     let row = |label, choice, count, keys| home::MenuRow {
         label,
@@ -384,13 +412,18 @@ fn home_menu(t: &Theme, stock: Option<&Path>) -> Canvas {
     };
     let rows = [
         row("Pin Store", None, None, "p"),
+        row("Folder", Some("None"), None, "o"),
         row("Layout", Some("Grid"), None, "l"),
         row("Find", None, None, "s"),
         row("Notifications", None, Some("2"), ""),
         row("Lock", None, None, "Tab"),
         row("Power", None, None, "Esc"),
     ];
-    home::draw_menu(&mut c, t, &rows, 4);
+    let top = home::menu_top(home::menu_fit(t), rows.len(), sel, 0);
+    home::draw_menu(&mut c, t, &rows, sel, top);
+    if let Some(name) = card {
+        gh0st_shell::folder_card::FolderCard::new("store.desktop", "Store", name).draw(&mut c, t);
+    }
     c
 }
 
@@ -443,13 +476,13 @@ fn low_battery(t: &Theme, stock: Option<&Path>) -> Canvas {
     t.f.big.draw(&mut c, x, inner.y + 24, "3%", t.c.critical);
     t.f.body
         .draw(&mut c, x, inner.y + 43, "Shutting down in 12 s", t.c.fg);
-    t.f.small.draw(
-        &mut c,
-        inner.x,
-        inner.bottom() - 2,
-        "Plug in the charger to cancel.",
-        t.c.muted,
+    let foot = gh0st_shell::power::LOW_FOOT;
+    assert!(
+        t.f.small.measure(foot) <= inner.w,
+        "the card holds its foot"
     );
+    t.f.small
+        .draw(&mut c, inner.x, inner.bottom() - 2, foot, t.c.muted);
     c
 }
 
@@ -499,7 +532,9 @@ fn boot(t: &Theme, phase: Option<u8>) -> Canvas {
 
 fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'static str, Canvas)> {
     {
-        let t = Theme::new(palette);
+        // At `GH0ST_SIZE`, so another screen's layout can be seen and linted.
+        let (w, h) = gh0st_ui::display::sim_size();
+        let t = Theme::sized(palette, w, h);
         let mut scenes: Vec<(&str, Canvas)> = vec![
             ("home-grid", home(&t, stock, Layout::Grid, None)),
             ("home-list", home(&t, stock, Layout::List, None)),
@@ -580,17 +615,6 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
                     false,
                 ),
             ),
-            (
-                "prompt-sudo",
-                ask(
-                    &t,
-                    Origin::Sudo(1),
-                    password("RaspyJack asks for root. Your password lets it in."),
-                    4,
-                    false,
-                    false,
-                ),
-            ),
         ];
         if all || palette.name == "Mint" {
             scenes.extend([
@@ -636,7 +660,21 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
                     "lock-notices",
                     lock(&t, None, true, Some((Tone::Info, "2 notifications"))),
                 ),
-                ("home-menu-lock", home_menu(&t, stock)),
+                (
+                    "lock-playing",
+                    lock_playing(&t, true, "Midnight City", "M83", 0),
+                ),
+                (
+                    "lock-paused",
+                    lock_playing(&t, false, "Bohemian Rhapsody (Remastered 2011)", "Queen", 0),
+                ),
+                (
+                    "lock-playing-notices",
+                    lock_playing(&t, true, "Midnight City", "M83", 2),
+                ),
+                ("home-menu-lock", home_menu(&t, stock, 5, None)),
+                ("home-menu-folder", home_menu(&t, stock, 1, None)),
+                ("home-folder-card", home_menu(&t, stock, 1, Some("Tools"))),
                 ("home-power", power(&t, false)),
                 ("home-power-hold", power(&t, true)),
                 ("bye-off", bye(&t, false, false)),

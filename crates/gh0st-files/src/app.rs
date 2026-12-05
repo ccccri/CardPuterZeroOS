@@ -2,6 +2,7 @@
 //! the views a side opens (a text file, a file's info, a server's form, the
 //! transfers).
 
+use crate::drives::{DriveRow, Drives};
 use crate::engine::{Ask, Engine, Event, Id, Request};
 use crate::model::{self, Entry, Kind, Loc, Sort, Type, VIEW_MAX};
 use crate::open_cache;
@@ -42,6 +43,7 @@ const CMD_CLEAR: u32 = 23;
 const CMD_OPEN_WITH: u32 = 24;
 const CMD_TYPE: u32 = 25;
 const CMD_ROOT: u32 = 26;
+const CMD_EJECT: u32 = 27;
 
 // Dialogs.
 const ASK_DELETE: u32 = 3;
@@ -59,6 +61,7 @@ const ASK_COMPRESS: u32 = 15;
 const ASK_SAVE: u32 = 16;
 const ASK_REPLACE: u32 = 17;
 const ASK_ROOT: u32 = 18;
+const ASK_EJECT: u32 = 19;
 
 const KEY_SORT: &str = "files.sort";
 const KEY_HIDDEN: &str = "files.hidden";
@@ -72,6 +75,8 @@ pub struct Options {
     pub keyring: Keyring,
     /// Files runs as another app's file chooser.
     pub pick: Option<Picker>,
+    /// USB drives for Places.
+    pub drives: Drives,
 }
 
 /// The file chooser's question and where its answer goes: the paths
@@ -94,6 +99,7 @@ impl Options {
             engine: Box::new(crate::child::Child::new()),
             keyring: Keyring::connect(),
             pick: None,
+            drives: Drives::system(),
         }
     }
 }
@@ -110,6 +116,8 @@ enum State {
 enum Place {
     Home,
     Card,
+    /// A USB drive, by its index in `drive_rows`.
+    Drive(usize),
     Downloads,
     /// Files opened lately, by any app.
     Recent,
@@ -175,19 +183,30 @@ impl Side {
         self.loc != Loc::Places && self.state == State::Ready && !self.search.active()
     }
 
-    /// Rows above the entries: ".." or none.
+    /// As a chooser that saves, "Save here" heads a folder, over "..".
+    fn here_row(&self) -> bool {
+        self.up_row() && self.spec.as_ref().is_some_and(|s| s.mode == Mode::Save)
+    }
+
+    /// Rows above the entries: "Save here", "..", both or none.
     fn offset(&self) -> usize {
-        usize::from(self.up_row())
+        usize::from(self.here_row()) + usize::from(self.up_row())
     }
 
     /// The cursor is on "..".
     fn on_up(&self) -> bool {
-        self.up_row() && self.list.selected() == 0
+        self.up_row() && self.list.selected() == usize::from(self.here_row())
     }
 
-    /// The cursor to the first entry, past "..", as a folder opens.
+    /// The cursor is on "Save here".
+    fn on_here(&self) -> bool {
+        self.here_row() && self.list.selected() == 0
+    }
+
+    /// The cursor to the first entry, past "..", as a folder opens. A save
+    /// starts on "Save here".
     fn top(&mut self) {
-        let first = if self.entries.is_empty() {
+        let first = if self.entries.is_empty() || self.here_row() {
             0
         } else {
             self.offset()
@@ -395,12 +414,25 @@ pub struct Files {
     /// there, and how much the Trash holds.
     has_downloads: bool,
     trash_n: usize,
+    drives: Drives,
+    drive_rows: Vec<DriveRow>,
+    drive_watch: Option<Watch>,
+    /// The Eject running: its job, the disk and the drive's name.
+    ejecting: Option<(Job, String, String)>,
+    /// The disk a busy dialog asks to try again.
+    target_disk: Option<String>,
+    /// What the helper said while ejecting.
+    eject_said: Vec<String>,
     clip: Option<Clip>,
     status_tone: Tone,
     /// What an open Delete, Rename or Compress dialog is about: the side,
     /// its folder, the names.
     target: Option<(usize, Loc, Vec<String>)>,
     pick: Option<Picker>,
+    /// The folder the chooser opened in: Esc there gives up.
+    pick_top: Option<PathBuf>,
+    /// The Replace question came from the name: No goes back to it.
+    replace_named: bool,
     /// The file a save would replace, once asked.
     replacing: Option<PathBuf>,
     /// Root mode: the second worker, as root, for every local file.
@@ -454,10 +486,18 @@ impl Files {
             status: String::new(),
             has_downloads: false,
             trash_n: 0,
+            drives: o.drives,
+            drive_rows: Vec::new(),
+            drive_watch: None,
+            ejecting: None,
+            target_disk: None,
+            eject_said: Vec::new(),
             clip: None,
             status_tone: Tone::Info,
             target: None,
             pick: o.pick,
+            pick_top: None,
+            replace_named: false,
             replacing: None,
             root: None,
             root_watch: None,
@@ -514,7 +554,10 @@ impl Files {
                 }
                 self.finish(Some(names.iter().map(|n| dir.join(n)).collect()), cx);
             }
-            Mode::Save => self.ask_replace(dir.join(&e.name), cx),
+            Mode::Save => {
+                self.replace_named = false;
+                self.ask_replace(dir.join(&e.name), cx);
+            }
             Mode::Folder => {}
         }
     }
@@ -533,9 +576,24 @@ impl Files {
         );
     }
 
-    fn ask_save(&mut self, name: &str, cx: &mut Cx) {
-        let d = Dialog::text("Save as", "name").value(name).yes("save");
+    /// The name to save as, in the folder shown. Esc goes back to it.
+    fn ask_save(&mut self, name: &str, error: Option<&str>, cx: &mut Cx) {
+        let mut d = Dialog::text("Save as", "name")
+            .value(name)
+            .line(&format!("in {}", self.shown()))
+            .yes("save")
+            .no("back");
+        if let Some(why) = error {
+            d = d.error(why);
+        }
         cx.ask(ASK_SAVE, d);
+    }
+
+    /// Keeps a name typed to save as, for when it is asked again.
+    fn keep_name(&mut self, name: String) {
+        if let Some(p) = &mut self.pick {
+            p.spec.name = name;
+        }
     }
 
     /// The chooser's chip `n`.
@@ -544,25 +602,34 @@ impl Files {
             return;
         };
         let filters = spec.filters.len() > 1;
-        let (type_key, main_key) = match spec.mode {
-            Mode::Open => (6, 0),
-            Mode::Save if filters => (5, 7),
-            Mode::Save | Mode::Folder => (0, 6),
-        };
-        if n == 4 && spec.multiple && spec.mode == Mode::Open {
+        if n == 5 {
+            self.finish(None, cx);
+        } else if n == 4 && spec.multiple && spec.mode == Mode::Open {
             self.mark();
-        } else if n == type_key && filters && self.in_folder() {
+        } else if n == 6 && filters && spec.mode != Mode::Folder && self.in_folder() {
             self.show_filters();
-        } else if n == main_key && self.in_folder() {
+        } else if n == 7 && self.in_folder() {
             let Some(dir) = self.here() else {
                 return;
             };
             match spec.mode {
-                Mode::Save => self.ask_save(&spec.name, cx),
+                Mode::Save => self.ask_save(&spec.name, None, cx),
                 Mode::Folder => self.finish(Some(vec![dir]), cx),
-                Mode::Open => {}
+                Mode::Open => {
+                    if let Some(e) = self.side().current().cloned()
+                        && self.can_open(&e)
+                    {
+                        self.pick_file(&e, cx);
+                    }
+                }
             }
         }
+    }
+
+    /// Open on 7 has something to pick: the marks, or the file under the
+    /// cursor.
+    fn can_open(&self, e: &Entry) -> bool {
+        !self.side().marks.is_empty() || !e.kind.is_dir()
     }
 
     fn show_filters(&mut self) {
@@ -592,24 +659,26 @@ impl Files {
         if s.search.active() {
             return Bars::top().search(&s.search);
         }
+        // A question over the app that asked: Cancel always shows, and
+        // the answer keeps its key even where there is none yet.
+        let b = Bars::top().chip(5, Chip::new("x", "Cancel"));
         if !self.in_folder() {
-            return Bars::top();
+            return b.chip(7, Chip::new("check", spec.verb()).disabled(true));
         }
-        let filters = spec.filters.len() > 1;
-        let ty = Chip::new("file", "Type");
+        let mut b = b;
+        if spec.mode == Mode::Open && spec.multiple {
+            let marked = s.current().is_some_and(|e| s.marks.contains(&e.name));
+            b = b.chip(4, Chip::new("check", "Mark").on(marked));
+        }
+        if spec.filters.len() > 1 && spec.mode != Mode::Folder {
+            b = b.chip(6, Chip::new("file", "Type"));
+        }
         let main = Chip::new("check", spec.verb()).main();
-        match spec.mode {
-            Mode::Open => {
-                let mut b = Bars::top();
-                if spec.multiple {
-                    let marked = s.current().is_some_and(|e| s.marks.contains(&e.name));
-                    b = b.chip(4, Chip::new("check", "Mark").on(marked));
-                }
-                if filters { b.chip(6, ty) } else { b }
-            }
-            Mode::Save if filters => Bars::top().chip(5, ty).chip(7, main),
-            Mode::Save | Mode::Folder => Bars::top().chip(6, main),
-        }
+        let main = match spec.mode {
+            Mode::Open => main.disabled(!s.current().is_some_and(|e| self.can_open(e))),
+            Mode::Save | Mode::Folder => main,
+        };
+        b.chip(7, main)
     }
 
     fn pick_commands(&self, spec: &Spec, browse: bool, c: &mut Commands) {
@@ -751,8 +820,23 @@ impl Files {
         self.sides[i].loc.show(&self.home)
     }
 
+    /// Where the side is, as the title says it.
+    fn shown(&self) -> String {
+        match (&self.side().loc, self.on_drive(&self.side().loc)) {
+            // A drive by its name, not its mount folder.
+            (Loc::Local(p), Some(i)) => {
+                let d = &self.drive_rows[i];
+                match p.strip_prefix(&d.point) {
+                    Ok(r) if !r.as_os_str().is_empty() => format!("{}/{}", d.name, r.display()),
+                    _ => d.name.clone(),
+                }
+            }
+            (loc, _) => loc.show(&self.home),
+        }
+    }
+
     fn retitle(&mut self) {
-        let shown = self.side().loc.show(&self.home);
+        let shown = self.shown();
         // The end of a path says more than its start.
         // A plain-text server says so first: it matters more than progress.
         (self.status, self.status_tone) = match (self.transfers.first(), &self.clip) {
@@ -768,10 +852,10 @@ impl Files {
             (None, None) => (String::new(), Tone::Info),
         };
         // As a chooser, the asking app's name says who it is for.
-        if let Some(spec) = self.pick.as_ref().map(|p| &p.spec) {
-            if self.status.is_empty() {
-                self.status = spec.app.clone();
-            }
+        if let Some(spec) = self.pick.as_ref().map(|p| &p.spec)
+            && self.status.is_empty()
+        {
+            self.status = spec.app.clone();
         }
         // Room left beside the clock and the status.
         let room = if self.status.is_empty() {
@@ -818,6 +902,7 @@ impl Files {
 
     fn places(&self) -> Vec<Place> {
         let mut v = vec![Place::Home, Place::Card];
+        v.extend((0..self.drive_rows.len()).map(Place::Drive));
         if self.has_downloads {
             v.push(Place::Downloads);
         }
@@ -849,6 +934,15 @@ impl Files {
             }
             Place::Home => Loc::Local(self.home.clone()),
             Place::Card => Loc::Local("/".into()),
+            Place::Drive(i) => {
+                let Some(d) = self.drive_rows.get(i) else {
+                    return;
+                };
+                if self.ejecting.as_ref().is_some_and(|e| e.1 == d.disk) {
+                    return;
+                }
+                Loc::Local(d.point.clone())
+            }
             Place::Downloads => Loc::Local(self.downloads()),
             Place::Trash => {
                 let t = self.trash();
@@ -930,8 +1024,13 @@ impl Files {
         let want = match base {
             Loc::Local(p) if *p == self.home => Some(Place::Home),
             Loc::Local(p) if p == Path::new("/") => Some(Place::Card),
-            Loc::Local(p) if *p == self.downloads() => Some(Place::Downloads),
-            Loc::Local(p) if *p == self.trash() => Some(Place::Trash),
+            Loc::Local(p) => self
+                .drive_rows
+                .iter()
+                .position(|d| d.point == *p)
+                .map(Place::Drive)
+                .or_else(|| (*p == self.downloads()).then_some(Place::Downloads))
+                .or_else(|| (*p == self.trash()).then_some(Place::Trash)),
             Loc::Remote { server, .. } => self
                 .servers
                 .iter()
@@ -951,6 +1050,11 @@ impl Files {
             return;
         }
         if self.side().state != State::Ready {
+            return;
+        }
+        if self.side().on_here() {
+            let name = self.spec().map(|s| s.name.clone()).unwrap_or_default();
+            self.ask_save(&name, None, cx);
             return;
         }
         if self.side().on_up() {
@@ -976,11 +1080,12 @@ impl Files {
         };
         // As root a file shows in the viewer: an app it would open in runs as
         // the user.
-        if let Some(path) = local.filter(|_| self.root.is_none()) {
-            if e.kind == Kind::File && !cx.handlers(&path).is_empty() {
-                cx.open_file(&path);
-                return;
-            }
+        if let Some(path) = local.filter(|_| self.root.is_none())
+            && e.kind == Kind::File
+            && !cx.handlers(&path).is_empty()
+        {
+            cx.open_file(&path);
+            return;
         }
         // On a server or in an archive: a copy in the cache opens instead.
         let elsewhere = matches!(loc, Loc::Remote { .. } | Loc::Archive { .. });
@@ -1195,10 +1300,10 @@ impl Files {
                 }
             }
             Loc::Remote { server, .. } => {
-                if let Some(srv) = self.server(server).cloned() {
-                    if self.told.insert(srv.name.clone()) {
-                        self.send(Request::Server(srv), cx);
-                    }
+                if let Some(srv) = self.server(server).cloned()
+                    && self.told.insert(srv.name.clone())
+                {
+                    self.send(Request::Server(srv), cx);
                 }
                 let id = self.id();
                 self.sides[i].state = State::Loading(id);
@@ -1224,6 +1329,176 @@ impl Files {
         self.trash_n = std::fs::read_dir(self.trash())
             .map(|r| r.count())
             .unwrap_or(0);
+    }
+
+    /// The drive a local folder is on.
+    fn on_drive(&self, loc: &Loc) -> Option<usize> {
+        let path = match loc {
+            Loc::Local(p) => p,
+            Loc::Archive { file, .. } => match file.as_ref() {
+                Loc::Local(p) => p,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        self.drive_rows
+            .iter()
+            .position(|d| path.starts_with(&d.point))
+    }
+
+    /// The drive Eject in the menu means: the row under the cursor, or the
+    /// one this side is inside.
+    fn drive_for_eject(&self) -> Option<usize> {
+        if let Some(Place::Drive(i)) = self.place_here() {
+            return Some(i);
+        }
+        self.on_drive(&self.side().loc)
+    }
+
+    /// Sends every side inside one of `points` back to Places, on the
+    /// drive's row while it stays.
+    fn leave_drives(&mut self, points: &[PathBuf], cx: &mut Cx) {
+        let cur = self.cur;
+        for i in 0..2 {
+            let inside = |l: &Loc| match l {
+                Loc::Local(p) => points.iter().any(|d| p.starts_with(d)),
+                Loc::Archive { file, .. } => {
+                    matches!(file.as_ref(), Loc::Local(p) if points.iter().any(|d| p.starts_with(d)))
+                }
+                _ => false,
+            };
+            if !inside(&self.sides[i].loc) && !inside(&self.sides[i].base) {
+                continue;
+            }
+            let base = self.sides[i].base.clone();
+            self.cur = i;
+            let at = self.places_index_of(&base);
+            self.go(Loc::Places, cx);
+            self.side_mut().list.select(at);
+        }
+        self.cur = cur;
+        self.retitle();
+    }
+
+    /// Mountinfo changed: a drive came or went. Sides on one that went
+    /// go back to Places; a cursor in Places stays on its row.
+    fn drives_changed(&mut self, cx: &mut Cx) {
+        let keep: Vec<Option<Place>> = (0..2)
+            .map(|i| {
+                (self.sides[i].loc == Loc::Places)
+                    .then(|| self.places().get(self.sides[i].list.selected()).cloned())
+                    .flatten()
+            })
+            .collect();
+        let before = std::mem::take(&mut self.drive_rows);
+        self.drive_rows = self.drives.read();
+        let gone: Vec<&DriveRow> = before
+            .iter()
+            .filter(|d| !self.drive_rows.iter().any(|n| n.point == d.point))
+            .collect();
+        let points: Vec<PathBuf> = gone.iter().map(|d| d.point.clone()).collect();
+        let ejected = self.ejecting.as_ref().map(|e| e.1.clone());
+        let pulled: Vec<String> = gone
+            .iter()
+            .filter(|d| Some(&d.disk) != ejected.as_ref())
+            .filter(|d| (0..2).any(|i| self.on_drive_path(&self.sides[i].loc, &d.point)))
+            .map(|d| d.name.clone())
+            .collect();
+        if !points.is_empty() {
+            self.leave_drives(&points, cx);
+        }
+        if let Some(name) = pulled.first() {
+            cx.toast(&format!("{name} was removed"));
+        }
+        let places = self.places();
+        for (i, k) in keep.into_iter().enumerate() {
+            let Some(k) = k else { continue };
+            let k = match (k, &before) {
+                (Place::Drive(j), b) => b
+                    .get(j)
+                    .and_then(|d| self.drive_rows.iter().position(|n| n.point == d.point))
+                    .map(Place::Drive),
+                (k, _) => Some(k),
+            };
+            if let Some(at) = k.and_then(|k| places.iter().position(|p| *p == k)) {
+                self.sides[i].list.select(at);
+            } else if self.sides[i].loc == Loc::Places {
+                let n = places.len().saturating_sub(1);
+                let sel = self.sides[i].list.selected().min(n);
+                self.sides[i].list.select(sel);
+            }
+        }
+        cx.redraw();
+    }
+
+    fn on_drive_path(&self, loc: &Loc, point: &Path) -> bool {
+        match loc {
+            Loc::Local(p) => p.starts_with(point),
+            Loc::Archive { file, .. } => {
+                matches!(file.as_ref(), Loc::Local(p) if p.starts_with(point))
+            }
+            _ => false,
+        }
+    }
+
+    /// Ejects drive `i`: every part of its disk is unmounted and the disk
+    /// goes off the bus. Sides inside it go back to Places first.
+    fn eject(&mut self, i: usize, cx: &mut Cx) {
+        let Some(d) = self.drive_rows.get(i).cloned() else {
+            return;
+        };
+        if self.ejecting.is_some() {
+            return;
+        }
+        if !self.transfers.is_empty() {
+            cx.toast("Wait for the transfers to end");
+            return;
+        }
+        let points: Vec<PathBuf> = self
+            .drive_rows
+            .iter()
+            .filter(|r| r.disk == d.disk)
+            .map(|r| r.point.clone())
+            .collect();
+        self.leave_drives(&points, cx);
+        let argv = self.drives.eject_argv(&d.disk);
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let job = cx.spawn(&argv);
+        self.eject_said.clear();
+        self.ejecting = Some((job, d.disk, d.name));
+        cx.redraw();
+    }
+
+    fn ejected(&mut self, code: Option<i32>, cx: &mut Cx) {
+        let Some((_, disk, name)) = self.ejecting.take() else {
+            return;
+        };
+        match code {
+            Some(0) => cx.toast(&format!("{name} is safe to remove")),
+            Some(14) => {
+                let who: Vec<String> = self
+                    .eject_said
+                    .iter()
+                    .find_map(|l| l.strip_prefix("busy "))
+                    .map(|l| l.split(' ').map(program_name).collect())
+                    .unwrap_or_default();
+                let line = if who.is_empty() || who == ["?"] {
+                    "A program has files open on it. Close it and try again.".to_string()
+                } else {
+                    format!(
+                        "{} has files open on it. Close it and try again.",
+                        who.join(", ")
+                    )
+                };
+                self.target_disk = Some(disk);
+                cx.ask(
+                    ASK_EJECT,
+                    Dialog::confirm(&format!("{name} is in use"), &line).yes("try again"),
+                );
+            }
+            _ => cx.toast(&format!("Can't eject {name}")),
+        }
+        self.drives_changed(cx);
     }
 
     /// Lists again the folders a change touched, and every folder on the
@@ -1459,10 +1734,10 @@ impl Files {
                 if self.sides[i].state == State::Loading(id) {
                     let s = &mut self.sides[i];
                     for l in [&mut s.loc, &mut s.base] {
-                        if let Loc::Remote { path: p, .. } = l {
-                            if p == "~" {
-                                *p = path.clone();
-                            }
+                        if let Loc::Remote { path: p, .. } = l
+                            && p == "~"
+                        {
+                            *p = path.clone();
                         }
                     }
                     self.retitle();
@@ -1616,10 +1891,10 @@ impl Files {
     /// A listing failed: a password typed for it was not good; forget it.
     fn failed_password(&mut self, id: Id) {
         self.tried_unlock.remove(&id);
-        if let Some(server) = self.typed_for.remove(&id) {
-            if let Some(pw) = self.typed.remove(&server) {
-                pw.into_bytes().fill(0);
-            }
+        if let Some(server) = self.typed_for.remove(&id)
+            && let Some(pw) = self.typed.remove(&server)
+        {
+            pw.into_bytes().fill(0);
         }
     }
 
@@ -1697,12 +1972,10 @@ impl Files {
         match &ask {
             Ask::Password { server, retry } => {
                 let server = server.clone();
-                if !retry {
-                    if let Some(pw) = self.typed.get(&server).cloned() {
-                        self.typed_for.insert(id, server.clone());
-                        self.reply(id, Some(pw), cx);
-                        return;
-                    }
+                if !retry && let Some(pw) = self.typed.get(&server).cloned() {
+                    self.typed_for.insert(id, server.clone());
+                    self.reply(id, Some(pw), cx);
+                    return;
                 }
                 if *retry {
                     // What was tried is wrong: neither it nor the kept one again.
@@ -1773,10 +2046,10 @@ impl Files {
     }
 
     fn watch_keyring(&mut self, cx: &mut Cx) {
-        if self.kr_watch.is_none() {
-            if let Some(fd) = self.kr.fd() {
-                self.kr_watch = Some(cx.watch(fd));
-            }
+        if self.kr_watch.is_none()
+            && let Some(fd) = self.kr.fd()
+        {
+            self.kr_watch = Some(cx.watch(fd));
         }
     }
 
@@ -1932,7 +2205,10 @@ impl Files {
         let what = words::what(&names);
         // As root nothing goes to the Trash: a root file there would be the
         // user's to read.
-        let for_good = self.side().loc.is_remote() || self.in_trash() || self.root.is_some();
+        let for_good = self.side().loc.is_remote()
+            || self.in_trash()
+            || self.root.is_some()
+            || self.on_drive(&self.side().loc).is_some();
         // The question in the title, the names in the line: a long name
         // can't push the question out.
         let d = if for_good {
@@ -2087,7 +2363,7 @@ impl Files {
         let row = match f.list.key(key) {
             Some(Action::Open(i)) => (i, 1),
             Some(Action::Change(i, d)) => (i, d),
-            None => return,
+            _ => return,
         };
         match row {
             (0, d) => {
@@ -2215,10 +2491,10 @@ impl Files {
     }
 
     fn save_servers(&mut self, cx: &mut Cx) {
-        if let Some(p) = self.servers_path() {
-            if servers::save(&p, &self.servers).is_err() {
-                cx.toast_tone(Tone::Critical, "Couldn't save the server list");
-            }
+        if let Some(p) = self.servers_path()
+            && servers::save(&p, &self.servers).is_err()
+        {
+            cx.toast_tone(Tone::Critical, "Couldn't save the server list");
         }
     }
 
@@ -2253,7 +2529,7 @@ impl Files {
                     self.side_mut().list.select(0);
                     return;
                 }
-                None => {}
+                _ => {}
             }
         }
         if let Key::Soft(n) = key {
@@ -2276,6 +2552,12 @@ impl Files {
     }
 
     fn soft(&mut self, n: u8, cx: &mut Cx) {
+        if let Some(Place::Drive(i)) = self.place_here() {
+            if n == 6 {
+                self.eject(i, cx);
+            }
+            return;
+        }
         if let Some(Place::Server(i)) = self.place_here() {
             match n {
                 5 => {
@@ -2446,7 +2728,15 @@ impl Page for Files {
         if let Some(p) = self.servers_path() {
             self.servers = servers::load(&p);
         }
+        // Read here and on a mount change only: a side inside a drive that
+        // went must hear it from `drives_changed`.
+        self.drive_rows = self.drives.read();
         self.look_at_places();
+        self.drive_watch = match self.drives.watch() {
+            Some((fd, true)) => Some(cx.watch_priority(fd)),
+            Some((fd, false)) => Some(cx.watch(fd)),
+            None => None,
+        };
         let s = cx.settings();
         self.sort = Sort::parse(s.get_str(KEY_SORT).unwrap_or("name"));
         self.hidden = s.get_bool(KEY_HIDDEN).unwrap_or(false);
@@ -2458,6 +2748,9 @@ impl Page for Files {
             .filter(|f| f.is_dir())
             .unwrap_or_else(|| self.home.clone());
         self.sides[0].base = Loc::Local(first.clone());
+        if self.pick.is_some() {
+            self.pick_top = Some(first.clone());
+        }
         self.go(Loc::Local(first), cx);
     }
 
@@ -2499,11 +2792,27 @@ impl Page for Files {
     fn bars(&self) -> Bars {
         match &self.view {
             View::Browse if self.pick.is_some() => self.pick_bars(),
+            View::Recent { files, .. } if let Some(spec) = self.spec() => {
+                let main = Chip::new("check", spec.verb());
+                let main = if files.is_empty() {
+                    main.disabled(true)
+                } else {
+                    main.main()
+                };
+                Bars::top().chip(5, Chip::new("x", "Cancel")).chip(7, main)
+            }
             View::OpenWith { .. } => Bars::top().chip(6, Chip::new("pin", "Always")),
             View::Browse => {
                 let s = self.side();
                 if s.search.active() {
                     return Bars::top().search(&s.search);
+                }
+                if let Some(Place::Drive(i)) = self.place_here() {
+                    let busy = self
+                        .ejecting
+                        .as_ref()
+                        .is_some_and(|e| e.1 == self.drive_rows[i].disk);
+                    return Bars::top().chip(6, Chip::new("eject", "Eject").busy(busy));
                 }
                 if let Some(Place::Server(_)) = self.place_here() {
                     return Bars::top()
@@ -2585,17 +2894,25 @@ impl Page for Files {
                 };
                 if let Some(h) = at.and_then(|i| handlers.get(i)).cloned() {
                     let path = path.clone();
-                    if always {
-                        if let Err(e) = cx.always_open_with(&path, &h.id) {
-                            cx.toast_tone(Tone::Critical, &io_words(&e));
-                        }
+                    if always && let Err(e) = cx.always_open_with(&path, &h.id) {
+                        cx.toast_tone(Tone::Critical, &io_words(&e));
                     }
                     self.view = View::Browse;
                     cx.open_with(&h.id, &path);
                 }
             }
+            View::Recent { .. } if self.pick.is_some() && key == Key::Soft(5) => {
+                self.finish(None, cx);
+            }
             View::Recent { files, list } => {
-                if let Some(Action::Open(i)) = list.key(key) {
+                let picked = match list.key(key) {
+                    Some(Action::Open(i)) => Some(i),
+                    _ if self.pick.is_some() && key == Key::Soft(7) && !files.is_empty() => {
+                        Some(list.selected())
+                    }
+                    _ => None,
+                };
+                if let Some(i) = picked {
                     let Some(path) = files.get(i).cloned() else {
                         return;
                     };
@@ -2676,6 +2993,16 @@ impl Page for Files {
         self.retitle();
     }
 
+    fn can_back(&self) -> bool {
+        let s = self.side();
+        // A chooser's Esc always does something: up, or give up.
+        self.pick.is_some()
+            || !matches!(self.view, View::Browse)
+            || s.search.active()
+            || !s.marks.is_empty()
+            || s.loc != Loc::Places
+    }
+
     fn back(&mut self, cx: &mut Cx) -> bool {
         match &self.view {
             View::Browse => {}
@@ -2708,6 +3035,19 @@ impl Page for Files {
         if !self.side().marks.is_empty() {
             self.side_mut().marks.clear();
             return false;
+        }
+        // The chooser is a question over another app: at its top, the
+        // folder it opened in, one Esc gives up.
+        if self.pick.is_some() {
+            let top = match &self.side().loc {
+                Loc::Places => true,
+                Loc::Local(p) => self.pick_top.as_ref() == Some(p),
+                _ => false,
+            };
+            if top {
+                self.finish(None, cx);
+                return false;
+            }
         }
         if self.side().loc != Loc::Places {
             self.up(cx);
@@ -2763,8 +3103,22 @@ impl Page for Files {
         self.leave_root(cx);
     }
 
+    fn job(&mut self, job: Job, event: JobEvent, cx: &mut Cx) {
+        if self.ejecting.as_ref().is_none_or(|e| e.0 != job) {
+            return;
+        }
+        match event {
+            JobEvent::Line(l) => self.eject_said.push(l),
+            JobEvent::Done(code) => self.ejected(code, cx),
+            _ => {}
+        }
+    }
+
     fn ready(&mut self, watch: Watch, cx: &mut Cx) {
-        if self.engine_watch.is_some_and(|w| w.0 == watch)
+        if Some(watch) == self.drive_watch {
+            self.drives.drain();
+            self.drives_changed(cx);
+        } else if self.engine_watch.is_some_and(|w| w.0 == watch)
             || self.root_watch.is_some_and(|w| w.0 == watch)
         {
             self.drain(cx);
@@ -2917,6 +3271,9 @@ impl Page for Files {
                 .mode("Folder", browse && !s.search.active()),
         );
         c.group("Places");
+        if self.drive_for_eject().is_some() {
+            c.add(Command::action(CMD_EJECT, "Eject the drive").enabled(free));
+        }
         c.add(Command::action(CMD_ADD, "Add server").opens().enabled(free));
         c.add(Command::action(CMD_KEY, "SSH key").opens().enabled(free));
         c.add(Command::action(CMD_EMPTY, "Empty the Trash"));
@@ -2927,6 +3284,11 @@ impl Page for Files {
         match id {
             CMD_ROOT if self.root.is_some() => self.leave_root(cx),
             CMD_ROOT => self.enter_root(cx),
+            CMD_EJECT => {
+                if let Some(i) = self.drive_for_eject() {
+                    self.eject(i, cx);
+                }
+            }
             CMD_OPEN_WITH => self.open_with(cx),
             CMD_TYPE => self.show_filters(),
             CMD_MARK => self.mark(),
@@ -3005,6 +3367,19 @@ impl Page for Files {
             _ => {}
         }
         self.retitle();
+    }
+
+    /// Where the screen has room: what Info would say first.
+    fn detail(&self) -> Vec<(&str, String)> {
+        let (View::Browse, Some(e)) = (&self.view, self.side().current()) else {
+            return Vec::new();
+        };
+        let first = if e.kind.is_dir() {
+            ("Kind", "Folder".to_string())
+        } else {
+            ("Size", model::size_text(e.size))
+        };
+        vec![first, ("Changed", model::time_text(e.mtime))]
     }
 
     fn draw(&self, ui: &mut Ui) {
@@ -3165,42 +3540,55 @@ impl Page for Files {
 }
 
 impl Files {
+    /// The answer to Save as. Esc goes back to the folders.
+    fn save_answer(&mut self, answer: Answer, cx: &mut Cx) {
+        let Answer::Yes(name) = answer else {
+            return;
+        };
+        self.keep_name(name.clone());
+        if let Err(why) = model::name_ok(&name) {
+            return self.ask_save(&name, Some(why), cx);
+        }
+        let Some(dir) = self.here() else {
+            return;
+        };
+        let path = dir.join(&name);
+        if path.is_dir() {
+            self.ask_save(&name, Some("A folder has that name"), cx);
+        } else if std::fs::symlink_metadata(&path).is_ok() {
+            self.replace_named = true;
+            self.ask_replace(path, cx);
+        } else {
+            self.finish(Some(vec![path]), cx);
+        }
+    }
+
     fn answer_one(&mut self, id: u32, answer: Answer, cx: &mut Cx) {
+        if id == ASK_SAVE {
+            return self.save_answer(answer, cx);
+        }
         let yes = match answer {
             Answer::Yes(t) => Some(t),
-            Answer::No | Answer::Also => None,
+            _ => None,
         };
         if matches!(id, ASK_DELETE | ASK_RENAME | ASK_COMPRESS) && yes.is_none() {
             self.target = None;
         }
         match (id, yes) {
-            (ASK_SAVE, Some(name)) => {
-                if let Err(why) = model::name_ok(&name) {
-                    let d = Dialog::text("Save as", "name").value(&name).error(why);
-                    cx.ask(ASK_SAVE, d.yes("save"));
-                    return;
-                }
-                let Some(dir) = self.here() else {
-                    return;
-                };
-                let path = dir.join(&name);
-                if path.is_dir() {
-                    let d = Dialog::text("Save as", "name")
-                        .value(&name)
-                        .error("A folder has that name");
-                    cx.ask(ASK_SAVE, d.yes("save"));
-                } else if std::fs::symlink_metadata(&path).is_ok() {
-                    self.ask_replace(path, cx);
-                } else {
-                    self.finish(Some(vec![path]), cx);
-                }
-            }
             (ASK_REPLACE, Some(_)) => {
                 if let Some(path) = self.replacing.take() {
                     self.finish(Some(vec![path]), cx);
                 }
             }
-            (ASK_REPLACE, None) => self.replacing = None,
+            (ASK_REPLACE, None) => {
+                // Kept the file: back to the name, when it was typed.
+                let path = self.replacing.take();
+                let name = path.as_ref().and_then(|p| p.file_name());
+                if let Some(name) = name.filter(|_| self.replace_named) {
+                    let name = name.to_string_lossy().into_owned();
+                    self.ask_save(&name, None, cx);
+                }
+            }
             (ASK_DELETE, Some(_)) => {
                 // The names the dialog said, not what the cursor is on now.
                 let Some((loc, names)) = self.take_target() else {
@@ -3296,6 +3684,14 @@ impl Files {
                 cx.keep_awake(true);
                 self.send(Request::Compress { id, items, to }, cx);
             }
+            (ASK_EJECT, Some(_)) => {
+                let disk = self.target_disk.take();
+                if let Some(i) = disk.and_then(|d| self.drive_rows.iter().position(|r| r.disk == d))
+                {
+                    self.eject(i, cx);
+                }
+            }
+            (ASK_EJECT, None) => self.target_disk = None,
             (ASK_EMPTY, Some(_)) => {
                 let trash = self.trash();
                 let items = std::fs::read_dir(&trash)
@@ -3320,11 +3716,11 @@ impl Files {
                 let Some(a) = self.asking.take() else {
                     return;
                 };
-                if id == ASK_PASSWORD {
-                    if let (Ask::Password { server, .. }, Some(pw)) = (&a.ask, &text) {
-                        self.typed.insert(server.clone(), pw.clone());
-                        self.typed_for.insert(a.id, server.clone());
-                    }
+                if id == ASK_PASSWORD
+                    && let (Ask::Password { server, .. }, Some(pw)) = (&a.ask, &text)
+                {
+                    self.typed.insert(server.clone(), pw.clone());
+                    self.typed_for.insert(a.id, server.clone());
                 }
                 let text = match id {
                     ASK_HOSTKEY => text.map(|_| "yes".to_string()),
@@ -3376,6 +3772,19 @@ impl Files {
                 .map(|p| match p {
                     Place::Home => ("Home".into(), String::new(), "house"),
                     Place::Card => ("Card".into(), String::new(), "hard-drive"),
+                    Place::Drive(i) => {
+                        let d = &self.drive_rows[*i];
+                        let v = if self.ejecting.as_ref().is_some_and(|e| e.1 == d.disk) {
+                            "Ejecting…".to_string()
+                        } else if d.read_only {
+                            "read only".into()
+                        } else {
+                            d.free
+                                .map(|b| format!("{} free", model::size_text(b)))
+                                .unwrap_or_default()
+                        };
+                        (d.name.clone(), v, "usb")
+                    }
                     Place::Downloads => ("Downloads".into(), String::new(), "download"),
                     Place::Recent => ("Recent".into(), String::new(), "clock"),
                     Place::Trash => {
@@ -3409,9 +3818,7 @@ impl Files {
                     };
                     match p {
                         Place::Server(_) if self.armed && self.place_here() == Some(p.clone()) => {
-                            Row::tag(label, "Press again", Tone::Warning)
-                                .icon(icon)
-                                .plain()
+                            row.icon(icon).plain().armed(true)
                         }
                         Place::Server(i) if self.servers[*i].proto.plain() => {
                             Row::tag(label, self.servers[*i].proto.word(), Tone::Warning)
@@ -3441,12 +3848,18 @@ impl Files {
                 } else {
                     "Can't open this folder"
                 };
+                // Where the chooser opened, Esc gives up.
+                let esc = if self.pick_top.is_some() && self.here() == self.pick_top {
+                    "cancel"
+                } else {
+                    "back"
+                };
                 ui.notice(
                     "triangle-alert",
                     Some(Tone::Critical),
                     what,
                     why,
-                    &[("Esc", "back")],
+                    &[("Esc", esc)],
                 );
                 return;
             }
@@ -3454,8 +3867,14 @@ impl Files {
         }
         let shown = s.shown();
         let up = Row::text("..").icon("folder-up").plain();
+        let save_name = self.spec().map(|p| p.name.as_str()).unwrap_or("");
+        let here = Row::link("Save here").icon("download").value(save_name);
         if s.entries.is_empty() {
-            ui.list(&s.list, &[up]);
+            if s.here_row() {
+                ui.list(&s.list, &[here, up]);
+            } else {
+                ui.list(&s.list, &[up]);
+            }
             ui.message("folder-open", "Nothing here");
             return;
         }
@@ -3475,6 +3894,9 @@ impl Files {
             })
             .collect();
         let mut rows: Vec<Row> = Vec::with_capacity(shown.len() + 2);
+        if s.here_row() {
+            rows.push(here);
+        }
         if s.up_row() {
             rows.push(up);
         }
@@ -3510,9 +3932,26 @@ impl Files {
     }
 }
 
+/// What a person calls a program the helper named: `gh0st-media` is Media.
+fn program_name(comm: &str) -> String {
+    let base = comm.strip_prefix("gh0st-").unwrap_or(comm);
+    let mut c = base.chars();
+    match c.next() {
+        Some(f) if base != comm => f.to_uppercase().chain(c).collect(),
+        _ => comm.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_programs_go_by_their_app_names() {
+        assert_eq!(program_name("gh0st-media"), "Media");
+        assert_eq!(program_name("sh"), "sh");
+        assert_eq!(program_name("gh0st-"), "gh0st-");
+    }
 
     #[test]
     fn an_archive_lists_one_folder_at_a_time() {

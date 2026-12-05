@@ -6,6 +6,7 @@ use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 
 use gh0st_core::ident::{self, Who};
 use gh0st_core::link::Link;
+use gh0st_core::player::{LINE as PLAYER_LINE, Playing, Verb};
 use gh0st_dbus::{Conn, Kind, Message, Value, bus};
 
 use crate::bluetooth::Reconnect;
@@ -14,6 +15,7 @@ use crate::inhibit::{self, Inhibit};
 use crate::memory::{self, Memory};
 use crate::monitor::{self, Network, Power};
 use crate::notify::{self, Notifications};
+use crate::player::{self, PlayerBus};
 use crate::portal::{self, Portal};
 use crate::settings::{self, Settings};
 
@@ -53,6 +55,8 @@ struct Session {
     power: Power,
     /// Bluetooth audio devices connect again when the adapter powers on.
     bluetooth: Reconnect,
+    /// The media players, for the shell's lock screen and media keys.
+    player: PlayerBus,
     /// The CPU mode's rule folder, for Power Saver.
     #[cfg(target_os = "linux")]
     rules_watch: Option<gh0st_core::status::Watch>,
@@ -110,9 +114,11 @@ pub fn main(args: &[String]) -> i32 {
         }
     }
     let rule = "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged'";
-    if let Err(e) = bus::add_match(&mut conn, rule) {
-        eprintln!("gh0st session: {e}");
-        return 1;
+    for rule in [rule, player::MATCH] {
+        if let Err(e) = bus::add_match(&mut conn, rule) {
+            eprintln!("gh0st session: {e}");
+            return 1;
+        }
     }
     let config = gh0st_core::config::default_path();
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -150,6 +156,7 @@ pub fn main(args: &[String]) -> i32 {
         } else {
             Reconnect::open()
         },
+        player: PlayerBus::default(),
         #[cfg(target_os = "linux")]
         rules_watch: gh0st_core::status::Watch::dirs(&[std::path::Path::new(monitor::RULES)]).ok(),
         #[cfg(target_os = "linux")]
@@ -158,6 +165,7 @@ pub fn main(args: &[String]) -> i32 {
             .and_then(|d| gh0st_core::status::Watch::dirs(&[d]).ok()),
     };
     s.say(&["ready"]);
+    s.player.start(&mut s.bus);
     s.run()
 }
 
@@ -233,19 +241,21 @@ impl Session {
                 self.bluetooth.ready();
             }
             #[cfg(target_os = "linux")]
-            if let (Some(i), Some(w)) = (rules_at, self.rules_watch.as_ref()) {
-                if fds[i].revents != 0 && w.drain() {
-                    self.power.changed();
-                }
+            if let (Some(i), Some(w)) = (rules_at, self.rules_watch.as_ref())
+                && fds[i].revents != 0
+                && w.drain()
+            {
+                self.power.changed();
             }
             if job_at.is_some_and(|i| fds[i].revents != 0) {
                 self.portal.job_done();
             }
             #[cfg(target_os = "linux")]
-            if let (Some(i), Some(w)) = (watch_at, self.config_watch.as_mut()) {
-                if fds[i].revents != 0 && w.drain() {
-                    self.settings.changed();
-                }
+            if let (Some(i), Some(w)) = (watch_at, self.config_watch.as_mut())
+                && fds[i].revents != 0
+                && w.drain()
+            {
+                self.settings.changed();
             }
             if fds[0].revents != 0 {
                 let r = if backed {
@@ -295,8 +305,11 @@ impl Session {
                         self.portal.gone(name);
                         self.notes.gone(name);
                     }
+                    self.player.owner_changed(name, new);
                 }
-                _ => {}
+                _ => {
+                    self.player.take(&m);
+                }
             }
             self.flush_out()?;
         }
@@ -484,11 +497,11 @@ impl Session {
             self.portal.shell_said(&said);
             return;
         }
-        if let (Some(verb), Some(id)) = (f.first(), f.get(1).and_then(|i| i.parse().ok())) {
-            if verb == "pick" || verb == "open" {
-                self.portal
-                    .answer_for_test(id, std::path::Path::new(&answer));
-            }
+        if let (Some(verb), Some(id)) = (f.first(), f.get(1).and_then(|i| i.parse().ok()))
+            && (verb == "pick" || verb == "open")
+        {
+            self.portal
+                .answer_for_test(id, std::path::Path::new(&answer));
         }
     }
 
@@ -510,13 +523,29 @@ impl Session {
                     self.portal.shell_said(&m);
                 }
                 Some("clipboard-clear") => self.clipboard.shell_said(&m),
+                Some(PLAYER_LINE) => {
+                    if let Some(v) = m.get(1).and_then(|w| Verb::from_word(w)) {
+                        self.player.verb(&mut self.bus, v);
+                    }
+                }
                 _ => self.portal.shell_said(&m),
             }
         }
         open
     }
 
+    /// Tells the shell what plays, when that changed.
+    fn sync_player(&mut self) {
+        if let Some(now) = self.player.sync(&mut self.bus) {
+            let mut fields = vec![PLAYER_LINE];
+            fields.extend(Playing::fields(now.as_ref()));
+            // Unsent, the shell's end is gone, and the shell starts us again.
+            self.say(&fields);
+        }
+    }
+
     fn flush_out(&mut self) -> gh0st_dbus::Result<()> {
+        self.sync_player();
         let signals: Vec<Message> = std::mem::take(&mut self.notes.out)
             .into_iter()
             .chain(std::mem::take(&mut self.settings.out))

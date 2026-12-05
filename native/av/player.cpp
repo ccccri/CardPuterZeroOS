@@ -6,6 +6,8 @@
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -70,6 +72,10 @@ const size_t VIDEO_AHEAD = 90;
 const size_t AUDIO_AHEAD = 400;
 // A picture this late is dropped rather than shown.
 const int64_t LATE_US = 70000;
+// Sound alone whose time moves this far from the last frame's end has
+// come to a damaged stretch: the clock follows it.
+const int64_t JUMP_US = 1000000;
+const int64_t NO_TIME = INT64_MIN;
 // Packets sent with no picture out: the decoder has stopped.
 const int STALL_PACKETS = 60;
 // Keeping up is judged over this long: past a quarter of the pictures
@@ -369,7 +375,10 @@ struct Player::State {
             int64_t ahead = us - mediaUs();
             if (ahead <= 0)
                 return true;
-            cv.wait_for(l, std::chrono::microseconds(ahead * 100 / speed));
+            // In steps: a time far off in a damaged file must not overflow
+            // the deadline into the past, which would spin.
+            int64_t step = std::min<int64_t>(ahead, 1000000);
+            cv.wait_for(l, std::chrono::microseconds(step * 100 / speed));
         }
     }
 
@@ -720,6 +729,8 @@ struct Player::State {
         bool seeked;
         Pkt k;
         std::vector<int16_t> pcm;
+        // Where the last frame ended, so a frame with no time goes after it.
+        int64_t expect = NO_TIME;
         // Paused or played out, the stream closes so the codec can sleep.
         auto rest = [&](auto until) {
             std::unique_lock<std::mutex> l(mu);
@@ -732,6 +743,7 @@ struct Player::State {
         };
         while (next(aq, k, mine, seeked)) {
             if (seeked) {
+                expect = NO_TIME;
                 avcodec_flush_buffers(adec);
                 // A new tempo filter: the old one holds sound from before.
                 graphSpeed = 0;
@@ -756,18 +768,29 @@ struct Player::State {
             }
             av_packet_free(&k.p);
             while (avcodec_receive_frame(adec, f) == 0) {
-                int64_t us = av_rescale_q(f->best_effort_timestamp, atb, AVRational{1, 1000000});
+                int64_t ts = f->best_effort_timestamp;
+                int64_t us =
+                    ts == AV_NOPTS_VALUE ? expect : av_rescale_q(ts, atb, AVRational{1, 1000000});
                 rest([&] { return paused && !quit && serial == mine; });
                 bool drop, wait;
                 int sp;
                 {
                     std::lock_guard<std::mutex> l(mu);
+                    if (us == NO_TIME)
+                        us = skipUntil;
                     drop = us < skipUntil || serial != mine || quit;
+                    // Sound alone is the clock: a jump in a damaged file
+                    // moves it, so nothing waits out the gap or drops.
+                    if (!drop && vi < 0 && !paused && expect != NO_TIME &&
+                        std::llabs(us - expect) > JUMP_US)
+                        base -= (us - expect) * 100 / speed;
                     // Far behind the picture (a slow card): catch up.
                     drop = drop || mediaUs() - us > 200000;
-                    wait = us - mediaUs() > 200000;
+                    wait = !drop && us - mediaUs() > 200000;
                     sp = speed;
                 }
+                if (f->sample_rate > 0)
+                    expect = us + int64_t(f->nb_samples) * 1000000 / f->sample_rate;
                 if (wait && !waitFor(us - 100000, mine))
                     drop = true;
                 std::string why;
